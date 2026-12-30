@@ -67,6 +67,7 @@ TurtleBot3 burger를 Gazebo 집 환경에서 움직이며, LLM은 인터넷 없�
 설치와 문제 해결은 [Runbook](docs/Runbook.md)을 봅니다. 설치가 끝난 뒤에는 터미널 세 개로 실행합니다(WSL Ubuntu 22.04).
 ```bash
 # 공통
+cd <캡스톤 폴더>    # tools 폴더가 있는 곳. 예: cd /mnt/e/Coding/SchoolEdu/ND1/캡스톤
 source ~/capstone_ws/install/setup.bash && export ROS_DOMAIN_ID=30 && bash tools/ollama_start.sh
 ros2 launch home_robot sim.launch.py gui:=true     # 터미널 1: 시뮬레이션
 ros2 launch home_robot app.launch.py               # 터미널 2: 에이전트 + 안전 감시

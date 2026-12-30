@@ -35,7 +35,7 @@ cd ~/capstone_ws && source ~/turtlebot3_ws/install/setup.bash && colcon build --
 
 | 순서 | 터미널 | 명령 | 준비된 표시 |
 |---|---|---|---|
-| 1 | 아무 곳 | `bash tools/ollama_start.sh` | `Ollama 이미 실행 중` 또는 버전 출력 |
+| 1 | 캡스톤 폴더 | `bash tools/ollama_start.sh` | `Ollama 이미 실행 중` 또는 버전 출력 |
 | 2 | 1 | `ros2 launch home_robot sim.launch.py gui:=true rviz:=true` | `Managed nodes are active`가 두 번 (약 40초) |
 | 3 | 2 | `ros2 launch home_robot app.launch.py` | `안전 감시 시작`, `에이전트 시작` |
 | 4 | 3 | `ros2 run home_robot command_input` | 입력 줄이 나타남 |
