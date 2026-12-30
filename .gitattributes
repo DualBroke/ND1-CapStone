@@ -1,0 +1,13 @@
+# WSL에서 실행하는 파일은 Windows에서 받아도 LF 유지 (CRLF면 bash가 깨짐)
+*.sh   text eol=lf
+*.py   text eol=lf
+*.yaml text eol=lf
+*.txt  text eol=lf
+*.cfg  text eol=lf
+*.xml  text eol=lf
+*.md   text eol=lf
+home_robot/resource/* text eol=lf
+
+# 지도·그림은 바이너리 (줄바꿈 변환 금지)
+*.pgm binary
+*.png binary

@@ -1,0 +1,59 @@
+"""LLM 호출과 기록: log(), call(), run_agent()  (로보틱스 실습 agent.py 기반)
+
+- call     : 도구(스킬) 하나를 실행하고 logs/run.jsonl 에 한 줄 적는다.
+- run_agent: 에이전트 루프. 도구가 필요 없으면 답으로 끝내고, 같은 행동이 두 번 실패하거나
+             안전 정지면 멈춘다. 15단계까지만 돈다.
+"""
+import json
+import os
+import time
+
+import ollama
+
+from .paths import log_dir
+
+MODEL = os.environ.get("CAPSTONE_MODEL", "qwen3.5:4b")
+OPT = {"temperature": 0, "presence_penalty": 0, "num_ctx": 8192}
+INFO = {"schema_version": "1.0", "prompt_version": ""}
+LOG = log_dir() / "run.jsonl"
+LATCH = ("E_STOP", "SAFETY_STOP")      # 복구하지 않고 멈추는 실패 코드
+
+say = print                            # 진행 상황을 알리는 함수 (ROS 노드가 바꿔 끼운다)
+
+
+def log(stage, **row):
+    row = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), **INFO, "stage": stage, **row}
+    with open(LOG, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+
+
+def call(tools, name, args, stage="skill", **more):
+    try:
+        table = {f.__name__: f for f in tools}
+        result = table[name](**args)
+    except Exception as e:             # 틀린 이름이나 인자
+        result = f"실패({type(e).__name__}): {e}"
+    say(f"  {name}({args}) -> {result}")
+    log(stage, skill=name, args=args, result=result, **more)
+    return str(result)
+
+
+def run_agent(messages, tools, limit=15):
+    failed = []
+    for step in range(limit):
+        r = ollama.chat(MODEL, messages, tools=tools, think=False, options=OPT)
+        messages.append(r.message)
+        if not r.message.tool_calls:   # 도구가 필요 없으면 끝
+            return r.message.content
+        for c in r.message.tool_calls:
+            name, args = c.function.name, dict(c.function.arguments)
+            retry = failed.count((name, args))
+            result = call(tools, name, args, stage="recover", step=step, retry=retry,
+                          latency_ms=r.total_duration // 10**6,
+                          tokens=(r.prompt_eval_count or 0) + (r.eval_count or 0))
+            messages.append({"role": "tool", "tool_name": name, "content": result})
+            if result.startswith("실패"):
+                failed.append((name, args))
+                if retry or any(code in result for code in LATCH):
+                    return "멈춤: " + result
+    return "멈춤: 단계 제한"

@@ -1,0 +1,19 @@
+# 실행 기록 (각자 PC에서 생김)
+logs/
+run.jsonl
+
+# 파이썬
+__pycache__/
+*.pyc
+*.egg-info/
+
+# colcon 빌드 결과 (작업공간을 이 폴더에 만들었을 때)
+build/
+install/
+log/
+
+# 편집기·OS
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
