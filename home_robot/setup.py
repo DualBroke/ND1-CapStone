@@ -26,6 +26,7 @@ setup(
             "safety_guard = home_robot.safety_guard:main",
             "command_input = home_robot.command_input:main",
             "explore_map = home_robot.explore_map:main",
+            "reporter = home_robot.reporter:main",
         ],
     },
 )

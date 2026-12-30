@@ -5,14 +5,10 @@
 TurtleBot3 burger(Gazebo house 월드)가 한국어 명령을 LLM(Ollama qwen3.5:4b)으로 해석해 Nav2로 이동하고,
 위급어("멈춰")나 이상 상황에서는 LLM과 상관없이 안전 노드가 바로 멈춘다.
 
-## 진행 상황
-| 단계 | 내용 | 상태 |
-|---|---|---|
-| 0. 준비 | WSL Ollama, 작업공간, house 지도(월드 SDF에서 생성), places.yaml | 완료 |
-| 1. 최소 동작 | understand → go_to → check_at + 위급 정지 (S1, S2) | 코드 작성, 가짜 로봇 시험 9/9 |
-| 2. 에이전트 완성 | patrol, 되묻기·거절 보강, 시나리오 | 예정 |
-| 3. 안전 감시 | 근접·막힘·센서 끊김·미끄러짐(칼만)·충격 | 예정 |
-| 4. 평가·실험 | 시나리오 30개, E1~E6 | 예정 |
+설계한 1~5단계를 모두 구현하고 시험했다 (2026-12-31).
+- 시나리오 S1~S8과 안전 점검 1~6: 모두 통과
+- 처음 보는 시나리오 30개(시드 106): 30개 성공. 고치기 전 코드로는 시드 101, 102, 104, 105에서 28, 28, 30, 29개
+- 실험 결과: [../results/](../results/), 설명은 [결과보고서](../docs/결과보고서.docx)
 
 ## 폴더
 ```
@@ -21,28 +17,28 @@ TurtleBot3 burger(Gazebo house 월드)가 한국어 명령을 LLM(Ollama qwen3.5
 │   ├── home_robot/
 │   │   ├── agent.py            LLM 호출, call(), run_agent(), run.jsonl 기록 (실습 agent.py 기반)
 │   │   ├── order.py            ① 지시 이해 understand(): 말 -> JSON, 실행/되묻기/거절 판정
-│   │   ├── skills.py           ②④⑤ 스킬: where_am_i, go_to, check_at, dock, ask
+│   │   ├── skills.py           ②④⑤ 스킬 6개 (docs/스킬_명세서.md)
 │   │   ├── planner.py          ③⑥ 계획·실행·복구 work()
-│   │   ├── agent_node.py       ROS2 노드: 명령 받기, Nav2 액션, 안전 상태 확인
-│   │   ├── safety_guard.py     ROS2 노드: 위급어 / estop -> Nav2 전체 취소 + 0 속도 + 정지 유지
+│   │   ├── agent_node.py       노드: 명령 받기, Nav2 액션, 안전 상태 확인
+│   │   ├── safety_guard.py     노드: 위급어, 근접, 막힘, 미끄러짐, 충격, 센서 끊김 -> 정지
+│   │   ├── kalman.py           칼만 필터 + 3σ 미끄러짐 판정
+│   │   ├── map_check.py        추정 위치가 LiDAR·지도와 맞는지 확인 (도착 확인용)
+│   │   ├── reporter.py         노드: 안전 사건을 문장으로 바꿔 보고
 │   │   ├── command_input.py    터미널 입력 -> /robot/command
 │   │   ├── stopwords.py        위급어·재개어 판정
-│   │   ├── explore_map.py      지도 자동 탐색 (frontier)
+│   │   ├── sim_models.py       조건별 로봇(마찰, 센서 노이즈)·상자·미끄러운 판 SDF 만들기
+│   │   ├── sim_tools.py        상자 생성·삭제, 로봇 제자리로, 정답 위치
 │   │   ├── fake_robot.py       ROS 없이 시험하는 가짜 로봇
+│   │   ├── explore_map.py      지도 자동 탐색 (참고용)
 │   │   └── paths.py            설정·기록 위치
-│   ├── config/                 places.yaml, nav2_burger.yaml, stop_words.txt
+│   ├── config/                 places.yaml, safety.yaml(임계값과 근거), nav2_burger.yaml, stop_words.txt
+│   ├── data/                   지시 해석 평가 문장 60개
 │   ├── launch/                 sim / app / map / gazebo_house
-│   └── maps/                   house.pgm, house.yaml, house_preview.png(장소 표시 그림)
-├── tools/
-│   ├── setup_wsl.sh            환경 준비 (처음 한 번)
-│   ├── ollama_start.sh         WSL Ollama 켜기
-│   ├── sdf_to_map.py           월드 SDF -> 정답 지도 (지금 쓰는 지도)
-│   ├── map_preview.py          지도 + 격자 + 장소 그림
-│   ├── make_map.sh             SLAM 자동 탐색 지도 (참고용, house에서는 불완전)
-│   ├── offline_check.py        ROS 없이 가짜 로봇으로 시험
-│   ├── stage1_check.py         S1, S2 자동 점검
-│   └── run_stage1.sh           시뮬레이션 켜고 S1, S2 점검 후 끄기
-└── logs/                       run.jsonl (실행 기록)
+│   └── maps/                   house 지도
+├── tools/                      점검·평가·실험 스크립트 (아래 "점검과 실험")
+├── docs/스킬_명세서.md
+├── results/                    실험 결과 요약(summary.json)과 그래프
+└── logs/                       실행 기록 (Git에 올리지 않음)
 ```
 
 ## house 지도
@@ -69,18 +65,31 @@ bash /mnt/e/Coding/SchoolEdu/ND1/캡스톤/tools/ollama_start.sh   # 한 번만
 
 # 터미널 1: 시뮬레이션 (Gazebo + Nav2). 화면을 보려면 gui:=true rviz:=true
 ros2 launch home_robot sim.launch.py
-# 터미널 2: 캡스톤 노드 (safety_guard + agent)
+# 터미널 2: 캡스톤 노드 (safety_guard + reporter + agent)
 ros2 launch home_robot app.launch.py
 # 터미널 3: 명령 입력
 ros2 run home_robot command_input
 ```
-명령 예: `주방으로 가 줘`, `거실 들렀다가 침실로 가`, `지금 어디야?`, 이동 중 `멈춰` -> `재개`
+명령 예: `주방으로 가 줘`, `거실 들렀다가 침실로 가`, `집 한 바퀴 돌아 줘`, `주방 청소해 줘`, `지금 어디야?`, 이동 중 `멈춰` -> `재개`
 비상정지(키보드 대신): `ros2 topic pub --once /robot/estop std_msgs/msg/Empty`
 
-## ROS 없이 시험
-```bash
-python3 tools/offline_check.py     # 가짜 로봇 + 실제 LLM으로 지시 이해·계획·복구 확인
-```
+## 점검과 실험
+모두 WSL에서 `캡스톤` 폴더를 기준으로 실행합니다. 시뮬레이션을 화면 없이 여러 벌 켜고, 끝나면 자기가 켠 것만 끕니다.
+
+| 명령 | 내용 | 걸린 시간 (이 PC) |
+|---|---|---|
+| `python3 tools/offline_check.py` | ROS 없이 가짜 로봇 + 실제 LLM으로 이해·계획·복구 16가지 | 1분 안팎 |
+| `bash tools/run_checks.sh` | 시나리오 S1~S8, 안전 점검 1~6 | 약 6분 |
+| `bash tools/run_eval.sh 시드` | 시나리오 30개 평가 | 약 15분 |
+| `bash tools/run_experiments.sh` | 실험 E1~E4, E6과 환경을 무작위로 바꾼 주행(DR) | 약 1시간 |
+| `python3 tools/llm_eval.py` | 실험 E5 (모델별 지시 해석) | 약 2분 |
+| `python tools/amcl_replay.py` | 기록한 스캔으로 위치 추정 설정 비교 (기록은 `tools/record_localization.py`) | 약 40초 |
+| `python tools/check_fit.py` | 도착 확인이 틀린 위치를 얼마나 걸러 내는지 계산 (기록은 위와 `tools/scan_places.py`) | 약 10초 |
+| `python3 tools/analyze_experiments.py` | 결과를 `results/`에 표와 그래프로 정리 | 1분 안팎 |
+
+- 묶음 하나만 돌리기: `bash tools/run_checks.sh move` (move, patrol, block, hazard, safety1, safety2)
+- 시뮬레이션 한 벌은 CPU 약 1.5코어, 메모리 약 1 GB를 씁니다. PC가 버거우면 `JOBS=3 bash tools/run_checks.sh`처럼 줄입니다.
+- 성공은 로봇의 말이 아니라 시뮬레이터의 정답 위치(`/ground_truth`)로 판정합니다.
 
 ## 주의
 - gzserver(house 월드)가 준비되는 데 이 PC에서 약 31초 걸린다. 로봇 생성은 120초까지 기다리게 했다.

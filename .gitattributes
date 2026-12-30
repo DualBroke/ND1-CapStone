@@ -11,3 +11,5 @@ home_robot/resource/* text eol=lf
 # 지도·그림은 바이너리 (줄바꿈 변환 금지)
 *.pgm binary
 *.png binary
+*.csv text eol=lf
+*.jsonl text eol=lf

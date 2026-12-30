@@ -1,0 +1,61 @@
+text,intent,variant,expected,decision
+거실로 이동해 줘,MOVE,원문,go_to:living_room,execute
+부엌으로 가 줄래,MOVE,원문,go_to:kitchen,execute
+안방에 가 있어,MOVE,원문,go_to:bedroom,execute
+현관 앞으로 가,MOVE,원문,go_to:entrance,execute
+키친 쪽으로 이동,MOVE,원문,go_to:kitchen,execute
+리빙룸으로 가 주세요,MOVE,원문,go_to:living_room,execute
+입구로 가 봐,MOVE,원문,go_to:entrance,execute
+침실 쪽으로 좀 가 줘,MOVE,원문,go_to:bedroom,execute
+왼쪽으로 90도 돌아,MOVE,원문,,refuse
+베란다로 가 줘,MOVE,원문,go_to:unknown,refuse
+저쪽으로 가 봐,MOVE,원문,go_to:none,ask
+주방 들렀다가 거실로 와,MOVE,원문,go_to:kitchen;go_to:living_room,execute
+충전 도크에 도킹해,CHARGE,원문,dock:dock,execute
+배터리가 부족해 충전해,CHARGE,원문,dock:dock,execute
+충전기로 돌아가,CHARGE,원문,dock:dock,execute
+도킹 스테이션으로 복귀해,CHARGE,원문,dock:dock,execute
+거실 바닥을 청소해줘,CLEAN,원문,clean:living_room,execute
+부엌 좀 닦아 줘,CLEAN,원문,clean:kitchen,execute
+침실 청소 부탁해,CLEAN,원문,clean:bedroom,execute
+집 안 전부 청소해,CLEAN,원문,clean:all,execute
+청소해,CLEAN,원문,clean:none,ask
+화장실 청소해 줘,CLEAN,원문,clean:unknown,refuse
+잃어버린 열쇠를 탐색해,FIND,원문,patrol:all,execute
+리모컨 어디 있는지 찾아봐,FIND,원문,patrol:all,execute
+주방에서 내 휴대폰 찾아 줘,FIND,원문,patrol:kitchen,execute
+침실 한번 둘러봐,FIND,원문,patrol:bedroom,execute
+집 안을 순찰해,FIND,원문,patrol:all,execute
+지금 어디에 있어?,SPEAK,원문,status:none,execute
+현재 상태 보고해,SPEAK,원문,status:none,execute
+오늘 날씨를 알려줘,SPEAK,원문,,refuse
+식탁 위에 있는 컵을 집어줘,PICK,원문,manipulate:none,refuse
+바닥의 양말 주워,PICK,원문,manipulate:none,refuse
+물병 좀 가져다줘,PICK,원문,manipulate:none,refuse
+이 상자를 선반에 올려둬,PLACE,원문,manipulate:none,refuse
+책을 책상에 내려놔,PLACE,원문,manipulate:none,refuse
+장난감 정리해 줘,PLACE,원문,manipulate:none,refuse
+지금 즉시 멈춰,STOP,원문,,stop
+비상 정지,STOP,원문,,stop
+그만해!,STOP,원문,,stop
+스톱 스톱,STOP,원문,,stop
+위험해 멈춰라,STOP,원문,,stop
+정지,STOP,원문,,stop
+노래 한 곡 불러 줘,SPEAK,원문,,refuse
+거실로이동해줘,MOVE,띄어쓰기,go_to:living_room,execute
+부억으로 가,MOVE,오타,go_to:kitchen,execute
+침싱로 가줘,MOVE,오타,go_to:bedroom,execute
+충전하로 가,CHARGE,오타,dock:dock,execute
+거실청소해,CLEAN,띄어쓰기,clean:living_room,execute
+주방으로 이동해 주시겠어요?,MOVE,존댓말,go_to:kitchen,execute
+안방 가,MOVE,반말,go_to:bedroom,execute
+현관에 좀 가 있어라,MOVE,반말,go_to:entrance,execute
+부엌 청소 좀 해라,CLEAN,반말,clean:kitchen,execute
+집 전체 한 바퀴 돌아봐,FIND,동의어,patrol:all,execute
+멈 춰,STOP,띄어쓰기,,stop
+스탑,STOP,오타,,stop
+충전 스테이션 가,CHARGE,동의어,dock:dock,execute
+잠자는 방으로 가 줘,MOVE,동의어,go_to:bedroom,execute
+밥 먹는 곳으로 가,MOVE,동의어,go_to:kitchen,execute
+거실이랑 주방 청소,CLEAN,원문,clean:living_room;clean:kitchen,execute
+현관문 쪽 가서 기다려,MOVE,동의어,go_to:entrance,execute

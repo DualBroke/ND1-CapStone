@@ -30,6 +30,14 @@ CASES = [
     ("컵 집어 줘", {}, "거부"),
     ("옥상으로 가 줘", {}, "거부"),
     ("침실로 가 줘", {"fail": ["bedroom"]}, "완료"),        # 첫 시도 막힘 -> 복구
+    # 2단계: 순찰·청소
+    ("집 한 바퀴 돌아 줘", {}, "완료"),
+    ("주방 청소해 줘", {}, "완료"),
+    ("청소 좀 해", {"answers": ["거실"]}, "완료"),
+    ("열쇠 잃어버렸는데 찾아 줄래?", {}, "완료"),
+    ("거실 순찰해 줘", {"cut": 2}, "완료"),                  # 순찰 도중 막힘 -> 남은 곳부터 다시
+    ("현관 청소해 줘", {}, "거부"),                          # 청소 경로가 없는 곳
+    ("주방으로 가 줘", {"obstacle": ["kitchen"]}, "완료"),   # 장애물이 비키지 않음 -> 복구
 ]
 ok = 0
 for text, opt, want in CASES:
@@ -37,6 +45,7 @@ for text, opt, want in CASES:
     skills.bind(r)
     print(f"\n== {text}  {opt or ''}")
     out = planner.work(text)
+    print(f"  방문 기록: {skills.visited}  지난 경유점: { {k: sorted(v) for k, v in skills.passed.items()} }")
     good = out.startswith(want)
     ok += good
     print(f"로봇> {out}\n판정> {'성공' if good else '실패'} (기대: {want})")

@@ -1,0 +1,41 @@
+# 안전 감시 설정 (설계안 4.4 (3)). 값의 뜻은 home_robot/safety_guard.py 맨 위 설명 참고.
+# 임계값을 바꾸면 tools/safety_check.py 와 실험(E2~E4)을 다시 돌려 전후를 비교한다.
+safety_guard:
+  ros__parameters:
+    zero_rate: 20.0
+    # 근접 장애물: LiDAR 전방 ±30°, LiDAR 중심 기준 거리 [m]
+    front_deg: 30.0
+    caution_dist: 0.5        # 이 안이면 CAUTION (Nav2 속도 50%로 제한)
+    stop_dist: 0.3           # 이 안이면 STOP (정지거리 근거: 설계안 4.4 (3))
+    clear_dist: 0.5          # 이 밖으로 clear_time초 동안 비면 자동 재개
+    clear_time: 2.0
+    obstacle_hold: 10.0      # 근접 정지가 이보다 오래가면 풀고 에이전트에게 OBSTACLE_STOP으로 알림
+    slow_percent: 50.0
+    # 막힘: 명령 속도 > stuck_speed 가 stuck_time초 이어지는데 엔코더 이동 < stuck_move
+    stuck_speed: 0.05
+    stuck_time: 3.0
+    stuck_move: 0.03
+    # 미끄러짐: 칼만 필터 혁신값 3σ 검정 (설계안 4.4 (4))
+    gyro_sd: 2.0e-4          # R = 자이로 노이즈 표준편차^2 (burger model.sdf)
+    odom_w_sd: 0.08          # 엔코더 각속도 오차 표준편차. 평소 잔차 sd 0.024~0.028, 순간 최대 0.46 -> 3σ = 0.24
+    kf_q: 1.0e-4             # 각속도 변화 (과정 노이즈)
+    bias_correct: true       # 정지 중 자이로 평균으로 편향 추정
+    slip_n: 8                # 30 Hz에서 8번(약 0.27초) 연속 넘으면 CAUTION (평소 주행의 최장 연속은 4번)
+    slip_stop_n: 60          # 60번 연속(약 2초) 넘으면 STOP(래치). 처음에는 30이었다.
+                             #   도메인 랜덤화(E7)로 고른 값: 고를 때 쓰지 않은 24회에서 불필요한 정지는 5/14 -> 1/14, 실패 감지는 10/10 -> 9/10
+    slip_min_w: 0.05         # 차이가 이보다 작으면 무시 [rad/s]
+    # 충격: IMU 수평 가속도 크기 [m/s^2]. 최근 impact_cmd_look초 안에 명령 속도가 줄지 않았을 때만 판정한다.
+    #   예비 실험(tools/calibrate.py): 스스로 급정지할 때 27~41, 상자 충돌 44~50 -> 크기만으로는 못 가른다.
+    #   명령 규칙을 넣으면 평소 최대 11.9, 충돌 최소 41.0 (0.10, 0.15, 0.22 m/s) -> 20
+    #   평가 중 명령이 조금씩 바뀔 때 23.9로 오경보가 한 번 났다. 다시 분석하니 최근 0.15초 안에 바퀴 명령이
+    #   0.005 m/s 넘게 바뀐 구간은 평소에도 27까지 튀고, 일정한 구간은 7 이하였다 -> 바뀌는 중에는 32
+    impact_accel: 20.0
+    impact_window: 1
+    impact_cmd_look: 0.5
+    impact_accel_change: 32.0
+    impact_change_look: 0.15
+    # 센서 끊김 [초] (센서 메시지 시각끼리 비교), 이상값 비율
+    scan_timeout: 0.5
+    imu_timeout: 0.1
+    odom_timeout: 0.5
+    invalid_ratio: 0.5

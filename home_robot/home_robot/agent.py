@@ -6,6 +6,7 @@
 """
 import json
 import os
+import re
 import time
 
 import ollama
@@ -17,6 +18,13 @@ OPT = {"temperature": 0, "presence_penalty": 0, "num_ctx": 8192}
 INFO = {"schema_version": "1.0", "prompt_version": ""}
 LOG = log_dir() / "run.jsonl"
 LATCH = ("E_STOP", "SAFETY_STOP")      # 복구하지 않고 멈추는 실패 코드
+_LATCH_RE = re.compile(r"\((?:" + "|".join(LATCH) + r")\)")
+
+
+def latched(text):
+    """결과에 실패(E_STOP)·실패(SAFETY_STOP)가 있는가. 괄호까지 맞춰 본다:
+    그냥 'E_STOP' in text 로 보면 OBSTACLE_STOP(OBSTACL+E_STOP)도 걸린다."""
+    return bool(_LATCH_RE.search(text))
 
 say = print                            # 진행 상황을 알리는 함수 (ROS 노드가 바꿔 끼운다)
 
@@ -54,6 +62,6 @@ def run_agent(messages, tools, limit=15):
             messages.append({"role": "tool", "tool_name": name, "content": result})
             if result.startswith("실패"):
                 failed.append((name, args))
-                if retry or any(code in result for code in LATCH):
+                if retry or latched(result):
                     return "멈춤: " + result
     return "멈춤: 단계 제한"

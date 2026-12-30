@@ -1,75 +1,317 @@
-"""안전 감시 노드: LLM 없이 위급 정지와 정지 유지(래치)를 맡는다. (설계안 4.4, 1단계 범위)
+"""안전 감시 노드: LLM 없이 위급 정지, 이상 감지, 정지 유지(래치)를 맡는다. (설계안 4.4)
 
-- /robot/command 에 위급어("멈춰" 등)가 들어오거나 /robot/estop(Empty)을 받으면
-  1) Nav2 목표를 전부 취소하고 (목표 ID와 시각을 비운 취소 요청 = 전체 취소)
-  2) /cmd_vel 에 0 속도를 보내고, 정지 상태인 동안 계속 보낸다.
-  3) /safety/state 를 STOP(latched)로 바꾼다. "재개"라고 말해야 풀린다.
-- /safety/state, /safety/event 는 std_msgs/String 에 JSON을 담는다.
-(근접·막힘·미끄러짐·충격·센서 끊김 감시는 3단계에서 붙인다.)
+정지 방법은 모두 같다: Nav2 목표 전체 취소 + /cmd_vel 0, 정지 상태인 동안 0 속도를 계속 보낸다.
+
+| 등급    | 원인 (reason)                                   | 재개                         |
+| CAUTION | NEAR_OBSTACLE(근접 0.5 m), SLIP(미끄러짐 초기)   | 조건이 풀리면 자동            |
+| STOP    | OBSTACLE(근접 0.3 m)                             | 2초 동안 0.5 m 밖이면 자동    |
+| STOP 래치 | USER_STOP, E_STOP, IMPACT, SLIP(지속), STUCK   | 사람이 "재개"                 |
+| FAULT 래치 | SCAN_DROPOUT, IMU_DROPOUT, ODOM_DROPOUT, SCAN_INVALID, SENSOR_MISSING | 사람이 "재개" |
+
+설계안과 다르게 정한 것 (이유는 각 함수 설명):
+- 근접 감시는 앞으로 가라는 명령(cmd_vel 선속도 > 0)이 있을 때만 본다.
+- 센서 끊김은 센서 메시지의 시각끼리 비교한다 (/clock이 10 Hz라 0.1초 판정에 쓸 수 없다).
+- LiDAR inf(3.5 m 안에 아무것도 없음)는 정상 값으로 본다. 마당처럼 트인 곳에서는 대부분이 inf다.
+- 근접 정지가 obstacle_hold초 넘게 풀리지 않으면 정지를 풀고 resumed="timeout"으로 알린다.
+  에이전트는 이때 OBSTACLE_STOP 실패를 받아 다른 길을 찾는다 (그대로 두면 영원히 못 움직인다).
+
+/safety/state : {"level", "reason", "latched", "value", "resumed", "time"} (JSON, 래치 QoS, 1 Hz 재발행)
+/safety/event : 사건 하나마다 JSON (reporter가 문장으로 바꾸고 기록한다)
+/safety/slip  : [ω_odom, ω_imu, ω_kf, 경계(3σ), 검정값, 편향] 미끄러짐 그래프용
 """
 import json
+import math
 import time
 
 import rclpy
 from action_msgs.srv import CancelGoal
 from geometry_msgs.msg import Twist
+from nav2_msgs.msg import SpeedLimit
+from nav_msgs.msg import Odometry
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from std_msgs.msg import Empty, String
+from rcl_interfaces.msg import SetParametersResult
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+from sensor_msgs.msg import Imu, LaserScan
+from std_msgs.msg import Empty, Float64MultiArray, String
 
+from .kalman import SlipDetector
 from .stopwords import is_resume, is_stop
 
 NAV_ACTIONS = ["/navigate_to_pose", "/navigate_through_poses", "/follow_waypoints"]
+LATCHED = {"USER_STOP", "E_STOP", "IMPACT", "SLIP", "STUCK"}
+PARAMS = {
+    "zero_rate": 20.0,                       # 정지 중 0 속도 발행 주기 [Hz]
+    "scan_topic": "/scan", "imu_topic": "/imu", "odom_topic": "/odom",
+    "use_proximity": True, "use_stuck": True, "use_slip": True, "use_impact": True,
+    "use_dropout": True,
+    # 근접 (전방 ±front_deg, LiDAR 중심 기준 거리)
+    "front_deg": 30.0, "caution_dist": 0.5, "stop_dist": 0.3, "clear_dist": 0.5,
+    "clear_time": 2.0, "obstacle_hold": 10.0, "slow_percent": 50.0, "forward_min": 0.01,
+    # 막힘 (엔코더 오도메트리)
+    "stuck_speed": 0.05, "stuck_time": 3.0, "stuck_move": 0.03,
+    # 미끄러짐 (칼만 필터, 설계안 4.4 (4))
+    "gyro_sd": 2.0e-4, "odom_w_sd": 0.08, "kf_q": 1.0e-4, "bias_correct": True,
+    "slip_n": 8, "slip_stop_n": 60, "slip_min_w": 0.05,
+    # 충격 (IMU 수평 가속도)
+    "impact_accel": 20.0, "impact_window": 1, "impact_cmd_look": 0.5,
+    "impact_accel_change": 32.0, "impact_change_look": 0.15,
+    # 센서 끊김·이상
+    "scan_timeout": 0.5, "imu_timeout": 0.1, "odom_timeout": 0.5, "invalid_ratio": 0.5,
+    "missing_wall": 10.0,
+}
+SLIP_KEYS = ["gyro_sd", "odom_w_sd", "kf_q", "bias_correct", "slip_n", "slip_stop_n", "slip_min_w"]
 
 
 class SafetyGuard(Node):
     def __init__(self):
         super().__init__("safety_guard")
-        self.declare_parameter("zero_rate", 20.0)     # 정지 중 0 속도 발행 주기 [Hz]
+        for k, v in PARAMS.items():
+            self.declare_parameter(k, v)
+        self.p = {k: self.get_parameter(k).value for k in PARAMS}
+        self.add_on_set_parameters_callback(self.on_params)   # 실험 중 임계값을 바꿀 수 있게
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
-        self.state = {"level": "NORMAL", "reason": "", "latched": False, "time": time.time()}
+        self.state = {"level": "NORMAL", "reason": "", "latched": False, "value": None,
+                      "resumed": "", "time": time.time()}
         self.pub_state = self.create_publisher(String, "/safety/state", latched)
         self.pub_event = self.create_publisher(String, "/safety/event", 10)
         self.pub_cmd = self.create_publisher(Twist, "/cmd_vel", 10)
+        self.pub_limit = self.create_publisher(SpeedLimit, "/speed_limit", 10)
+        self.pub_slip = self.create_publisher(Float64MultiArray, "/safety/slip", 10)
         self.cancel = {a: self.create_client(CancelGoal, a + "/_action/cancel_goal")
                        for a in NAV_ACTIONS}
         self.create_subscription(String, "/robot/command", self.on_command, 10)
         self.create_subscription(Empty, "/robot/estop", lambda _: self.stop("E_STOP", "/robot/estop"), 10)
-        self.create_timer(1.0 / self.get_parameter("zero_rate").value, self.hold)
+        self.create_subscription(Twist, "/cmd_vel", self.on_cmd, 10)
+        self.create_subscription(LaserScan, self.p["scan_topic"], self.on_scan, qos_profile_sensor_data)
+        self.create_subscription(Imu, self.p["imu_topic"], self.on_imu, qos_profile_sensor_data)
+        self.create_subscription(Odometry, self.p["odom_topic"], self.on_odom, 20)
+
+        # 감시에 쓰는 값
+        self.cmd_v, self.cmd_w, self.cmd_time = 0.0, 0.0, 0.0     # 마지막 0이 아닌 명령 (벽시계)
+        self.front = float("inf")
+        self.clear_since = None
+        self.stamp = {}                     # 센서별 마지막 메시지 시각 (시뮬레이션 시간)
+        self.wall = {}                      # 센서별 마지막 수신 (벽시계)
+        self.start_wall = time.time()
+        self.slip_det = SlipDetector(**{k: self.p[k] for k in SLIP_KEYS})
+        self.odom_hist = []                 # (벽시계, x, y) 막힘 판정용
+        self.cmd_hist, self.last_drop = [], 0.0
+        self.wheel, self.last_change = (0.0, 0.0), 0.0        # 마지막 좌우 바퀴 명령, 그것이 바뀐 시각
+        self.acc = []                       # 최근 수평 가속도 (ax, ay) 충격 판정용
+        self.stuck_since = None
+        self.limit_on = False
+
+        self.create_timer(1.0 / self.p["zero_rate"], self.hold)
+        self.create_timer(0.05, self.watch)
         self.create_timer(1.0, self.publish_state)
         self.publish_state()
-        self.get_logger().info("안전 감시 시작 (위급어, /robot/estop)")
+        self.get_logger().info("안전 감시 시작: " + ", ".join(
+            k[4:] for k in PARAMS if k.startswith("use_") and self.p[k]))
 
-    def on_command(self, msg):
-        if is_stop(msg.data):
-            self.stop("USER_STOP", msg.data)
-        elif is_resume(msg.data):
-            self.resume(msg.data)
+    def on_params(self, params):
+        for q in params:
+            if q.name in self.p and not q.name.endswith("_topic"):
+                self.p[q.name] = q.value
+                if q.name in SLIP_KEYS:
+                    self.slip_det.set(**{q.name: q.value})
+        return SetParametersResult(successful=True)
 
-    def stop(self, reason, detail):
+    # ---------- 상태 바꾸기 ----------
+    def set_state(self, level, reason, latched, value=None, resumed=""):
+        self.state = {"level": level, "reason": reason, "latched": latched, "value": value,
+                      "resumed": resumed, "time": time.time()}
+        self.publish_state()
+        self.speed_limit(level == "CAUTION")
+
+    def stop(self, reason, detail="", value=None, level="STOP"):
         t0 = time.time()
         self.pub_cmd.publish(Twist())                     # 먼저 0 속도
-        for name, client in self.cancel.items():          # Nav2 목표 전체 취소
+        for client in self.cancel.values():               # Nav2 목표 전체 취소
             if client.service_is_ready():
                 client.call_async(CancelGoal.Request())
         was = self.state["level"]
-        self.state = {"level": "STOP", "reason": reason, "latched": True, "time": t0}
-        self.publish_state()
-        self.event("STOP", reason=reason, detail=detail, before=was,
+        latched = level == "FAULT" or reason in LATCHED
+        self.set_state(level, reason, latched, value)
+        self.event(level, reason=reason, detail=detail, value=value, before=was, latched=latched,
                    handled_ms=round((time.time() - t0) * 1000, 1))
-        self.get_logger().warn(f"정지: {reason} ({detail})")
+        self.get_logger().warn(f"{level}: {reason} {detail} {value if value is not None else ''}")
 
-    def resume(self, detail):
-        if not self.state["latched"]:
+    def caution(self, reason, value):
+        if self.state["level"] == "NORMAL":
+            self.set_state("CAUTION", reason, False, value)
+            self.event("CAUTION", reason=reason, value=value)
+
+    def normal(self, resumed, detail=""):
+        before = self.state["reason"]
+        self.set_state("NORMAL", "", False, None, resumed)
+        self.event("RESUME", reason=before, detail=detail, resumed=resumed)
+
+    def speed_limit(self, on):
+        if on != self.limit_on:
+            self.limit_on = on
+            m = SpeedLimit(percentage=True, speed_limit=self.p["slow_percent"] if on else 0.0)
+            self.pub_limit.publish(m)
+
+    def busy_latched(self):
+        return self.state["latched"]
+
+    # ---------- 입력 ----------
+    def on_command(self, msg):
+        if is_stop(msg.data):
+            self.stop("USER_STOP", msg.data)
+        elif is_resume(msg.data) and self.state["level"] != "NORMAL":
+            self.normal("user", msg.data)
+            self.slip_det.reset()
+            self.stuck_since = None
+
+    def on_cmd(self, msg):
+        # 충격 판정용: 최근 impact_cmd_look초 동안 명령 속도(바퀴 속도로 환산)가 줄었으면 시각을 적어 둔다
+        now, v = time.time(), (abs(msg.linear.x), abs(msg.angular.z) * 0.08)
+        self.cmd_hist = [h for h in self.cmd_hist if now - h[0] < self.p["impact_cmd_look"]] + [(now, *v)]
+        if any(max(h[k] for h in self.cmd_hist) - self.cmd_hist[-1][k] > 0.02 for k in (1, 2)):
+            self.last_drop = now
+        wheel = (msg.linear.x - msg.angular.z * 0.08, msg.linear.x + msg.angular.z * 0.08)
+        if max(abs(wheel[0] - self.wheel[0]), abs(wheel[1] - self.wheel[1])) > 0.005:
+            self.last_change = now
+        self.wheel = wheel
+        if abs(msg.linear.x) > 1e-3 or abs(msg.angular.z) > 1e-3:
+            self.cmd_v, self.cmd_w, self.cmd_time = msg.linear.x, msg.angular.z, time.time()
+        else:
+            self.cmd_v, self.cmd_w = 0.0, 0.0
+
+    def seen(self, name, header):
+        self.stamp[name] = header.stamp.sec + header.stamp.nanosec * 1e-9
+        self.wall[name] = time.time()
+
+    def on_scan(self, m):
+        self.seen("scan", m.header)
+        n = len(m.ranges)
+        if n == 0:
             return
-        self.state = {"level": "NORMAL", "reason": "", "latched": False, "time": time.time()}
-        self.publish_state()
-        self.event("RESUME", detail=detail)
-        self.get_logger().info("재개")
+        bad = sum(1 for r in m.ranges if math.isnan(r) or (math.isfinite(r) and r < m.range_min))
+        if self.p["use_dropout"] and bad / n > self.p["invalid_ratio"] and not self.busy_latched():
+            self.stop("SCAN_INVALID", f"유효하지 않은 값 {bad}/{n}", round(bad / n, 2), level="FAULT")
+            return
+        half = math.radians(self.p["front_deg"])
+        d = float("inf")
+        for i, r in enumerate(m.ranges):
+            a = math.atan2(math.sin(m.angle_min + i * m.angle_increment),
+                           math.cos(m.angle_min + i * m.angle_increment))
+            if abs(a) <= half and math.isfinite(r) and r >= m.range_min:
+                d = min(d, r)
+        self.front = d
+        if self.p["use_proximity"]:
+            self.proximity(d)
+
+    def proximity(self, d):
+        """근접 장애물. 앞으로 가라는 명령이 있을 때만 판정한다.
+        제자리 회전 중에 벽이 앞에 오는 경우까지 멈추면, 벽은 비키지 않으므로 다시 출발하지 못한다."""
+        s = self.state
+        if s["level"] == "STOP" and s["reason"] == "OBSTACLE":
+            if d >= self.p["clear_dist"]:
+                self.clear_since = self.clear_since or time.time()
+                if time.time() - self.clear_since >= self.p["clear_time"]:
+                    self.normal("clear", f"{self.p['clear_time']:.0f}초 동안 {self.p['clear_dist']} m 밖")
+            else:
+                self.clear_since = None
+                if time.time() - s["time"] > self.p["obstacle_hold"]:
+                    self.normal("timeout", f"{self.p['obstacle_hold']:.0f}초 넘게 장애물이 그대로")
+            return
+        forward = self.cmd_v > self.p["forward_min"] and time.time() - self.cmd_time < 0.5
+        if s["latched"]:
+            return
+        if forward and d < self.p["stop_dist"]:
+            self.clear_since = None
+            self.stop("OBSTACLE", "전방", round(d, 3))
+        elif forward and d < self.p["caution_dist"]:
+            self.caution("NEAR_OBSTACLE", round(d, 3))
+        elif s["level"] == "CAUTION" and s["reason"] == "NEAR_OBSTACLE" and d >= self.p["caution_dist"]:
+            self.normal("clear")
+
+    def on_imu(self, m):
+        self.seen("imu", m.header)
+        # 칼만 필터 갱신 (정지 중이면 편향도 추정한다, kalman.py)
+        self.slip_det.imu(m.angular_velocity.z, time.time(), self.cmd_v == 0.0 and self.cmd_w == 0.0)
+        # 충격: 정지·감속 명령이 없었는데 수평 가속도가 갑자기 크면 충돌로 본다.
+        # 크기만 보면 안 된다: 예비 실험(tools/calibrate.py)에서 0.22 m/s로 가다 스스로 급정지할 때 40.7,
+        # 상자에 부딪힐 때 45.2 m/s²로 거의 같았다 (속도가 한 번에 0이 되는 것은 둘 다 같다).
+        self.acc.append((m.linear_acceleration.x, m.linear_acceleration.y))
+        if len(self.acc) > self.p["impact_window"]:
+            self.acc.pop(0)
+        a = math.hypot(sum(v[0] for v in self.acc) / len(self.acc), sum(v[1] for v in self.acc) / len(self.acc))
+        own = time.time() - self.last_drop < self.p["impact_cmd_look"]        # 스스로 줄인 속도
+        # 명령이 조금씩 바뀌는 중에도 평소 27까지 튄다(명령이 일정하면 7). 그래서 그동안은 기준을 올린다.
+        changing = time.time() - self.last_change < self.p["impact_change_look"]
+        limit = self.p["impact_accel_change"] if changing else self.p["impact_accel"]
+        if self.p["use_impact"] and a > limit and not own and not self.busy_latched():
+            self.stop("IMPACT", "충돌 의심", round(a, 2))
+
+    def on_odom(self, m):
+        self.seen("odom", m.header)
+        now = time.time()
+        p = m.pose.pose.position
+        self.odom_hist.append((now, p.x, p.y))
+        while self.odom_hist and now - self.odom_hist[0][0] > self.p["stuck_time"] + 0.5:
+            self.odom_hist.pop(0)
+        if self.p["use_slip"]:
+            self.slip(m.twist.twist.angular.z)
+        if self.p["use_stuck"]:
+            self.stuck(now)
+
+    def slip(self, w_odom):
+        """미끄러짐: 엔코더 각속도와 칼만 추정 각속도(자이로)의 차이를 3σ로 검정한다 (kalman.py)."""
+        d = self.slip_det
+        level, r, bound, test = d.odom(w_odom)
+        self.pub_slip.publish(Float64MultiArray(data=[w_odom, d.kf.x + d.bias, d.kf.x, bound, test, d.bias]))
+        if not level and self.state["level"] == "CAUTION" and self.state["reason"] == "SLIP":
+            self.normal("clear")
+        if self.busy_latched():
+            return
+        if level == "STOP":
+            self.stop("SLIP", "미끄러짐이 계속됨", round(r, 3))
+        elif level == "CAUTION":
+            self.caution("SLIP", round(r, 3))
+
+    def stuck(self, now):
+        """막힘: 앞으로 가라는 명령이 stuck_time 동안 이어지는데 엔코더 이동 거리가 stuck_move보다 작다."""
+        moving_cmd = abs(self.cmd_v) > self.p["stuck_speed"] and now - self.cmd_time < 0.5
+        if not moving_cmd or self.state["level"] != "NORMAL" and self.state["level"] != "CAUTION":
+            self.stuck_since = None
+            return
+        self.stuck_since = self.stuck_since or now
+        if now - self.stuck_since < self.p["stuck_time"]:
+            return
+        old = [h for h in self.odom_hist if now - h[0] >= self.p["stuck_time"]]
+        if not old:
+            return
+        _, x0, y0 = old[-1]
+        _, x1, y1 = self.odom_hist[-1]
+        moved = math.hypot(x1 - x0, y1 - y0)
+        if moved < self.p["stuck_move"] and not self.busy_latched():
+            self.stop("STUCK", f"{self.p['stuck_time']:.0f}초 동안 이동 {moved:.3f} m", round(moved, 3))
+
+    # ---------- 주기 작업 ----------
+    def watch(self):
+        """센서 끊김: 센서끼리 시각을 비교한다. 가장 최근 센서 시각보다 timeout 넘게 늦으면 끊김."""
+        if not self.p["use_dropout"] or self.state["level"] == "FAULT":
+            return
+        names = {"scan": self.p["scan_timeout"], "imu": self.p["imu_timeout"],
+                 "odom": self.p["odom_timeout"]}
+        missing = [n for n in names if n not in self.stamp]
+        if missing:
+            if time.time() - self.start_wall > self.p["missing_wall"] and self.stamp:
+                self.stop("SENSOR_MISSING", ", ".join(missing), level="FAULT")
+            return
+        ref = max(self.stamp.values())
+        for n, limit in names.items():
+            gap = ref - self.stamp[n]
+            if gap > limit:
+                self.stop(f"{n.upper()}_DROPOUT", f"{gap:.2f}초 동안 없음", round(gap, 3), level="FAULT")
+                return
 
     def hold(self):
-        if self.state["latched"]:
+        if self.state["level"] in ("STOP", "FAULT"):
             self.pub_cmd.publish(Twist())
 
     def publish_state(self):
