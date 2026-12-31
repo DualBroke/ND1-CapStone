@@ -34,6 +34,7 @@ TurtleBot3 burger(Gazebo house 월드)가 한국어 명령을 LLM(Ollama qwen3.5
 │   │   ├── map_check.py        추정 위치가 LiDAR·지도와 맞는지 확인 (도착 확인용)
 │   │   ├── reporter.py         노드: 안전 사건을 문장으로 바꿔 보고
 │   │   ├── command_input.py    터미널 입력 -> /robot/command
+│   │   ├── hear.py             잘못 들은 음성 명령을 아는 명령과 소리로 비교해 바로잡기
 │   │   ├── stopwords.py        위급어·재개어 판정
 │   │   ├── sim_models.py       조건별 로봇(마찰, 센서 노이즈)·상자·미끄러운 판 SDF 만들기
 │   │   ├── sim_tools.py        상자 생성·삭제, 로봇 제자리로, 정답 위치

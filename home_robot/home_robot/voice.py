@@ -105,6 +105,18 @@ def join_words(text, words):
     return re.sub(r"\s+", " ", text).strip()
 
 
+def sound_problem(audio, noise):
+    """소리가 나쁘면 그 이유와 할 일, 괜찮으면 ''. noise: 말하지 않을 때의 소리 크기"""
+    size = float(np.percentile(np.sqrt(np.mean(audio[:len(audio) // FRAME * FRAME].reshape(-1, FRAME) ** 2, axis=1)), 80))
+    if np.mean(np.abs(audio) > 0.97) > 0.002:
+        return "소리가 너무 커서 찌그러짐: 마이크에서 조금 떨어지거나 Windows 마이크 음량을 낮추세요"
+    if size < 0.01:
+        return "소리가 너무 작음: 마이크에 가까이 대고 말하세요"
+    if size < 5 * noise:
+        return "주변 소음이 큼: 마이크에 가까이 대고 말하거나 조용한 곳에서 말하세요"
+    return ""
+
+
 class Recognizer:
     def __init__(self):
         if not (MODEL / "model.int8.onnx").exists() or not PACKAGES.exists():
@@ -129,6 +141,7 @@ class Voice:
     def __init__(self, on_text, mic=Mic):
         self.on_text, self.mic, self.error = on_text, mic, None
         self.ready, self.seg = threading.Event(), Segmenter()
+        self.problem = ""                             # 마지막에 들은 소리의 문제
 
     def start(self, timeout=10.0):
         """들을 준비가 되면 True. 소리 서버가 멈춰 있으면 여는 데서 끝없이 기다리므로 시간을 제한한다."""
@@ -152,6 +165,7 @@ class Voice:
                 audio = self.seg.push(mic.read())
                 if audio is not None:
                     began = time.time() - len(audio) / RATE
+                    self.problem = sound_problem(audio, float(np.percentile(self.seg.noise, 20)))
                     text = rec.text(audio)
                     if text:
                         self.on_text(text, began)

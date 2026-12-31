@@ -1,5 +1,6 @@
-"""생활 도움 기능을 ROS 없이 시험한다.  python3 tools/assist_offline.py [logic|intent]
+"""생활 도움 기능을 ROS 없이 시험한다.  python3 tools/assist_offline.py [logic|hear|intent]
   logic : 시각 읽기, 깨우기 상황 7가지, 다시 말 거르기 (LLM 없음, 몇 초)
+  hear  : 잘못 들은 말 바로잡기, 소리의 문제 찾기 (마이크, LLM 없음, 몇 초)
   intent: 새 명령 문장을 LLM이 알아듣는가 (Ollama 필요)
 """
 import contextlib
@@ -10,10 +11,13 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "home_robot"))
 os.environ["CAPSTONE_LOG_DIR"] = "/tmp/capstone_offline_logs"
-from home_robot import assist, fetch, order, person, planner, skills, when      # noqa: E402
+from home_robot import assist, fetch, hear, order, person, planner, skills, when      # noqa: E402
 from home_robot.fake_robot import FakeRobot                              # noqa: E402
+from home_robot.voice import sound_problem                               # noqa: E402
 
 bad = []
 
@@ -100,6 +104,23 @@ INTENTS = [("내일 아침 7시에 깨워 줘", "wake"), ("30분 뒤에 나 좀 
            ("우산 가져다줘", "거절"), ("컵이랑 리모컨 거실로 가져다줘", "fetch:living_room,fetch:living_room")]
 
 
+def hearing():
+    for text, want in [
+            ("주방우로 가 저", ("send", "주방으로 가 줘")), ("두방 거 가지고", ("ask", "주방으로 가 줘")),
+            ("무슨 귀하고", ("again", "")), ("재게", ("send", "재개")), ("그만해", ("send", "그만해")),
+            ("7시 반에 깨워 줘", ("send", "7시 반에 깨워 줘")), ("침실로 약통 갖다줘", ("send", "침실로 약통 갖다줘")),
+            ("거실 들렀다가 침실로 가 줘", ("send", "거실 들렀다가 침실로 가 줘"))]:
+        got = hear.understand(text)
+        check(f"{text} -> {got}", got == want, f"(기대 {want})")
+    t = np.arange(32000) / 16000
+    v = np.sin(2 * np.pi * 200 * t) * (np.sin(4 * np.pi * t) > 0)
+    hiss = np.random.default_rng(0).normal(size=len(t)) * 0.03
+    for name, a, noise, want in [("좋은 소리", v * 0.2, 0.001, ""), ("작은 소리", v * 0.005, 0.001, "작음"),
+                                 ("찌그러진 소리", np.clip(v * 3, -1, 1), 0.001, "찌그러짐"), ("시끄러운 곳", v * 0.05 + hiss, 0.03, "소음")]:
+        got = sound_problem(a.astype(np.float32), noise)
+        check(f"{name} -> {got or '문제 없음'}", want in got if want else not got)
+
+
 def intent():
     for text, want in INTENTS:
         o = quiet(order.understand, text)
@@ -108,8 +129,8 @@ def intent():
         check(f"{text} -> {got}", got == want, f"(기대 {want}) {o}")
 
 
-for part in sys.argv[1:] or ["logic", "intent"]:
+for part in sys.argv[1:] or ["logic", "hear", "intent"]:
     print(f"== {part}")
-    {"logic": logic, "intent": intent}[part]()
+    {"logic": logic, "hear": hearing, "intent": intent}[part]()
 print("전부 통과" if not bad else f"실패 {len(bad)}개: {bad}")
 sys.exit(bool(bad))
