@@ -77,6 +77,13 @@ ros2 launch home_robot sim.launch.py gui:=true assist:=true arm:=true    # assis
 
 사람 모형은 네 번째 터미널에서 움직입니다. 처음에는 침대에 누워 있습니다.
 ```bash
+ros2 run home_robot person_keys     # 방향키로 움직이기. Package나 실행 파일이 없다고 나오면 cd ~/capstone_ws && colcon build --symlink-install
+```
+- 방향키를 누르고 있는 동안 걷고, 떼면 멈춥니다. 벽·가구와 로봇 앞에서는 스스로 멈춥니다. 나머지 키(속도, 눕기, 따라 걷기)는 켜면 나옵니다.
+- Gazebo를 처음 켠 화면을 기준으로 위아래와 좌우가 맞습니다. 화면을 돌려 보고 있으면 `r`로 방향키를 90도씩 돌립니다.
+
+정해진 자리에 세우거나 정해진 길로 걷게 할 때는 명령으로 보냅니다.
+```bash
 p() { ros2 topic pub --once /sim/person std_msgs/msg/String "data: '$1'"; }
 p stand             # 침대 옆에 일어섬 (lie: 다시 눕기)
 p "at -2.8 -0.5"    # 그 자리에 세움. 시작 자리의 로봇 뒤 0.8 m

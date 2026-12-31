@@ -31,6 +31,7 @@ setup(
             "arm_station = home_robot.arm_station:main",
             "go2_body = home_robot.go2_body:main",
             "person_sim = home_robot.person_sim:main",
+            "person_keys = home_robot.person_keys:main",
         ],
     },
 )

@@ -27,6 +27,7 @@ TurtleBot3 burger(Gazebo house 월드)가 한국어 명령을 LLM(Ollama qwen3.5
 │   │   ├── arm_model.py        주방 작업대의 Panda 팔 (MuJoCo 물리 계산, ROS 없이 시험 가능)
 │   │   ├── arm_station.py      노드: 팔과 물건을 Gazebo와 잇기 (시뮬레이션 전용)
 │   │   ├── person_sim.py       노드: 사람·침대 모형 (시뮬레이션 전용)
+│   │   ├── person_keys.py      방향키로 사람 모형 움직이기 (시뮬레이션 전용)
 │   │   ├── go2_body.py         노드: Go2의 LiDAR에서 자기 다리 지우기, 땅을 딛은 발 알아내기
 │   │   ├── agent_node.py       노드: 명령 받기, Nav2 액션, 안전 상태 확인
 │   │   ├── safety_guard.py     노드: 위급어, 근접, 막힘, 미끄러짐, 충격, 센서 끊김 -> 정지
