@@ -40,7 +40,7 @@ def sentence(e, where):
     detail = f"({unit.format(v=v)})" if unit and isinstance(v, (int, float)) else ""
     kind = e.get("type")
     if kind == "STOP":
-        tail = ("정지했습니다. '재개'라고 말하면 다시 움직입니다." if e.get("latched")
+        tail = ("정지했습니다. '재개'라고 말하면 정지가 풀립니다. 하던 일은 이어서 하지 않으니 명령을 다시 말해 주세요." if e.get("latched")
                 else "정지했습니다. 장애물이 비키면 스스로 다시 출발합니다.")
         return f"[{t}] {where}에서 {what}{detail}을 감지해 {tail}"
     if kind == "FAULT":

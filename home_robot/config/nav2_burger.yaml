@@ -7,6 +7,7 @@
 #   general_goal_checker xy_goal_tolerance: 0.25 -> 0.12 (도착 판정 0.3 m에 위치 추정 오차 0.1~0.17 m가 더해져도 넘지 않게)
 #   amcl update_min_d 0.25 -> 0.1, update_min_a 0.2 -> 0.1 (위치를 더 자주 맞춘다)
 #   velocity_smoother max/min_velocity: 선속도 0.22
+#   bt_navigator default_server_timeout: 20 -> 200 ms
 # use_sim_time은 launch에서 true로 덮어쓴다.
 amcl:
   ros__parameters:
@@ -64,7 +65,7 @@ bt_navigator:
     robot_base_frame: base_link
     odom_topic: /odom
     bt_loop_duration: 10
-    default_server_timeout: 20
+    default_server_timeout: 200    # [ms] 기본값 20은 느린 PC에서 응답을 못 기다려 길이 있어도 목표를 중단했다(상태 6)
     wait_for_service_timeout: 1000
     plugin_lib_names:
     - nav2_compute_path_to_pose_action_bt_node

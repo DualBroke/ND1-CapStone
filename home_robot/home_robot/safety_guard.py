@@ -11,6 +11,8 @@
 설계안과 다르게 정한 것 (이유는 각 함수 설명):
 - 근접 감시는 앞으로 가라는 명령(cmd_vel 선속도 > 0)이 있을 때만 본다.
 - 센서 끊김은 센서 메시지의 시각끼리 비교한다 (/clock이 10 Hz라 0.1초 판정에 쓸 수 없다).
+- 막힘·근접·충격 판정의 시간도 센서 메시지 시각(sensor_now)으로 잰다. 벽시계로 재면 느린 PC에서 시뮬레이션이
+  실제보다 느리게 갈 때, 멀쩡히 가는 로봇을 '3초 동안 못 움직였다'고 보고 멈춘다(2026-12-31, 0.1배속에서 재현).
 - LiDAR inf(3.5 m 안에 아무것도 없음)는 정상 값으로 본다. 마당처럼 트인 곳에서는 대부분이 inf다.
 - 근접 정지가 obstacle_hold초 넘게 풀리지 않으면 정지를 풀고 resumed="timeout"으로 알린다.
   에이전트는 이때 OBSTACLE_STOP 실패를 받아 다른 길을 찾는다 (그대로 두면 영원히 못 움직인다).
@@ -88,14 +90,14 @@ class SafetyGuard(Node):
         self.create_subscription(Odometry, self.p["odom_topic"], self.on_odom, 20)
 
         # 감시에 쓰는 값
-        self.cmd_v, self.cmd_w, self.cmd_time = 0.0, 0.0, 0.0     # 마지막 0이 아닌 명령 (벽시계)
+        self.cmd_v, self.cmd_w, self.cmd_time = 0.0, 0.0, 0.0     # 마지막 0이 아닌 명령 (센서 시각)
         self.front = float("inf")
         self.clear_since = None
         self.stamp = {}                     # 센서별 마지막 메시지 시각 (시뮬레이션 시간)
         self.wall = {}                      # 센서별 마지막 수신 (벽시계)
         self.start_wall = time.time()
         self.slip_det = SlipDetector(**{k: self.p[k] for k in SLIP_KEYS})
-        self.odom_hist = []                 # (벽시계, x, y) 막힘 판정용
+        self.odom_hist = []                 # (센서 시각, x, y) 막힘 판정용
         self.cmd_hist, self.last_drop = [], 0.0
         self.wheel, self.last_change = (0.0, 0.0), 0.0        # 마지막 좌우 바퀴 명령, 그것이 바뀐 시각
         self.acc = []                       # 최근 수평 가속도 (ax, ay) 충격 판정용
@@ -167,7 +169,7 @@ class SafetyGuard(Node):
 
     def on_cmd(self, msg):
         # 충격 판정용: 최근 impact_cmd_look초 동안 명령 속도(바퀴 속도로 환산)가 줄었으면 시각을 적어 둔다
-        now, v = time.time(), (abs(msg.linear.x), abs(msg.angular.z) * 0.08)
+        now, v = self.sensor_now(), (abs(msg.linear.x), abs(msg.angular.z) * 0.08)
         self.cmd_hist = [h for h in self.cmd_hist if now - h[0] < self.p["impact_cmd_look"]] + [(now, *v)]
         if any(max(h[k] for h in self.cmd_hist) - self.cmd_hist[-1][k] > 0.02 for k in (1, 2)):
             self.last_drop = now
@@ -176,9 +178,13 @@ class SafetyGuard(Node):
             self.last_change = now
         self.wheel = wheel
         if abs(msg.linear.x) > 1e-3 or abs(msg.angular.z) > 1e-3:
-            self.cmd_v, self.cmd_w, self.cmd_time = msg.linear.x, msg.angular.z, time.time()
+            self.cmd_v, self.cmd_w, self.cmd_time = msg.linear.x, msg.angular.z, now
         else:
             self.cmd_v, self.cmd_w = 0.0, 0.0
+
+    def sensor_now(self):
+        """가장 최근 센서 메시지의 시각 [초]. 시뮬레이션이 느려지면 같이 느려진다."""
+        return max(self.stamp.values(), default=0.0)
 
     def seen(self, name, header):
         self.stamp[name] = header.stamp.sec + header.stamp.nanosec * 1e-9
@@ -218,7 +224,7 @@ class SafetyGuard(Node):
                 if time.time() - s["time"] > self.p["obstacle_hold"]:
                     self.normal("timeout", f"{self.p['obstacle_hold']:.0f}초 넘게 장애물이 그대로")
             return
-        forward = self.cmd_v > self.p["forward_min"] and time.time() - self.cmd_time < 0.5
+        forward = self.cmd_v > self.p["forward_min"] and self.sensor_now() - self.cmd_time < 0.5
         if s["latched"]:
             return
         if forward and d < self.p["stop_dist"]:
@@ -232,7 +238,8 @@ class SafetyGuard(Node):
     def on_imu(self, m):
         self.seen("imu", m.header)
         # 칼만 필터 갱신 (정지 중이면 편향도 추정한다, kalman.py)
-        self.slip_det.imu(m.angular_velocity.z, time.time(), self.cmd_v == 0.0 and self.cmd_w == 0.0)
+        now = self.sensor_now()
+        self.slip_det.imu(m.angular_velocity.z, now, self.cmd_v == 0.0 and self.cmd_w == 0.0)
         # 충격: 정지·감속 명령이 없었는데 수평 가속도가 갑자기 크면 충돌로 본다.
         # 크기만 보면 안 된다: 예비 실험(tools/calibrate.py)에서 0.22 m/s로 가다 스스로 급정지할 때 40.7,
         # 상자에 부딪힐 때 45.2 m/s²로 거의 같았다 (속도가 한 번에 0이 되는 것은 둘 다 같다).
@@ -240,16 +247,16 @@ class SafetyGuard(Node):
         if len(self.acc) > self.p["impact_window"]:
             self.acc.pop(0)
         a = math.hypot(sum(v[0] for v in self.acc) / len(self.acc), sum(v[1] for v in self.acc) / len(self.acc))
-        own = time.time() - self.last_drop < self.p["impact_cmd_look"]        # 스스로 줄인 속도
+        own = now - self.last_drop < self.p["impact_cmd_look"]        # 스스로 줄인 속도
         # 명령이 조금씩 바뀌는 중에도 평소 27까지 튄다(명령이 일정하면 7). 그래서 그동안은 기준을 올린다.
-        changing = time.time() - self.last_change < self.p["impact_change_look"]
+        changing = now - self.last_change < self.p["impact_change_look"]
         limit = self.p["impact_accel_change"] if changing else self.p["impact_accel"]
         if self.p["use_impact"] and a > limit and not own and not self.busy_latched():
             self.stop("IMPACT", "충돌 의심", round(a, 2))
 
     def on_odom(self, m):
         self.seen("odom", m.header)
-        now = time.time()
+        now = self.stamp["odom"]
         p = m.pose.pose.position
         self.odom_hist.append((now, p.x, p.y))
         while self.odom_hist and now - self.odom_hist[0][0] > self.p["stuck_time"] + 0.5:
@@ -275,7 +282,7 @@ class SafetyGuard(Node):
 
     def stuck(self, now):
         """막힘: 앞으로 가라는 명령이 stuck_time 동안 이어지는데 엔코더 이동 거리가 stuck_move보다 작다."""
-        moving_cmd = abs(self.cmd_v) > self.p["stuck_speed"] and now - self.cmd_time < 0.5
+        moving_cmd = abs(self.cmd_v) > self.p["stuck_speed"] and self.sensor_now() - self.cmd_time < 0.5
         if not moving_cmd or self.state["level"] != "NORMAL" and self.state["level"] != "CAUTION":
             self.stuck_since = None
             return

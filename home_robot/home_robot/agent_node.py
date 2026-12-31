@@ -59,6 +59,17 @@ class RosRobot:
         self.map = MapCheck()
         self.backup = ActionClient(node, BackUp, "backup", callback_group=g)
 
+    def now(self):
+        return self.node.get_clock().now().nanoseconds * 1e-9
+
+    def begin(self):
+        return self.now(), time.time()
+
+    def over(self, start, limit):
+        """limit초가 지났는가. 로봇 시계(시뮬레이션 시간)로 잰다. 벽시계로 재면 시뮬레이션이 느린 PC에서
+        잘 가고 있는데도 끊긴다. 시뮬레이션이 멈춰 시계가 안 가면 벽시계 10배에서 끝낸다."""
+        return self.now() - start[0] > limit or time.time() - start[1] > 10 * limit
+
     def path_length(self, a, b):
         """Nav2 플래너가 계획한 a -> b 길의 길이 [m]. 길이 없거나 5초 안에 답이 없으면 None."""
         if not self.planner.wait_for_server(timeout_sec=2.0):
@@ -127,7 +138,7 @@ class RosRobot:
         처음에는 NavigateThroughPoses(한 번에 보내기)를 썼지만, 순찰 경로가 같은 복도를 갔다가
         되돌아오면(거실 -> 주방) 겹친 경로에서 로봇이 제자리에 멈춰 'Failed to make progress'를
         되풀이했다(2026-12-30 시험). 겹친 경로에서 컨트롤러가 엉뚱한 구간을 따라간 것으로 추정한다."""
-        trace, start = [], time.time()
+        trace, start = [], self.begin()
         for k, (px, py) in enumerate(points):
             nx, ny = points[k + 1] if k + 1 < len(points) else (px, py)
             yaw = math.atan2(ny - py, nx - px) if k + 1 < len(points) else 0.0
@@ -136,7 +147,7 @@ class RosRobot:
                 g = NavigateToPose.Goal()
                 g.pose = self.stamped(px, py, yaw)
                 return g
-            left = timeout - (time.time() - start)
+            left = timeout - (self.now() - start[0])
             code, detail, tr = self.drive(self.to_pose, goal, max(left, 1.0), record=True)
             trace += tr
             if code != "SUCCEEDED":
@@ -147,7 +158,7 @@ class RosRobot:
         """목표를 보내고 끝날 때까지 지켜본다. (code, detail, trace)"""
         if not client.wait_for_server(timeout_sec=5.0):
             return "GOAL_REJECTED", "Nav2 액션 서버가 없다", []
-        trace, start, last_rec = [], time.time(), 0.0
+        trace, start, last_rec = [], self.begin(), 0.0
         while True:                                     # 근접 정지 뒤 다시 보낼 때 되돌아온다
             g = make_goal(trace)
             if g is None:
@@ -171,7 +182,7 @@ class RosRobot:
                         obstacle = True
                         break
                     return stop_code(s), s["reason"], trace
-                if now - start > timeout:
+                if self.over(start, timeout):
                     handle.cancel_goal_async()
                     wait(result, 3.0)
                     return "TIMEOUT", f"{timeout:.0f}초 초과", trace
@@ -198,7 +209,7 @@ class RosRobot:
                     break
                 if s["latched"] or (s["level"] in ("STOP", "FAULT") and s["reason"] != "OBSTACLE"):
                     return stop_code(s), s["reason"], trace
-                if time.time() - start > timeout:
+                if self.over(start, timeout):
                     return "TIMEOUT", f"{timeout:.0f}초 초과 (장애물 대기 중)", trace
                 time.sleep(0.05)
             if s.get("resumed") == "timeout":
@@ -219,8 +230,8 @@ class RosRobot:
         sent = self.backup.send_goal_async(g)
         if not wait(sent, 3.0) or not sent.result().accepted:
             return None
-        result, end = sent.result().get_result_async(), time.time() + 10
-        while not result.done() and time.time() < end:
+        result, start = sent.result().get_result_async(), self.begin()
+        while not result.done() and not self.over(start, 10.0):
             s = self.safety()
             if s["level"] in ("STOP", "FAULT"):
                 sent.result().cancel_goal_async()
