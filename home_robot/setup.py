@@ -13,6 +13,7 @@ setup(
         ("share/" + PKG + "/launch", glob("launch/*.launch.py")),
         ("share/" + PKG + "/config", glob("config/*.*")),
         ("share/" + PKG + "/maps", glob("maps/*.*")),
+        ("share/" + PKG + "/web", glob("web/*.*")),
     ],
     install_requires=["setuptools"],
     zip_safe=True,
@@ -32,6 +33,7 @@ setup(
             "go2_body = home_robot.go2_body:main",
             "person_sim = home_robot.person_sim:main",
             "person_keys = home_robot.person_keys:main",
+            "monitor = home_robot.monitor:main",
         ],
     },
 )

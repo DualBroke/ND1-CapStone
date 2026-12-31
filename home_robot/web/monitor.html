@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>로봇 실시간 그래프</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: light; --page:#f9f9f9; --surface:#fff; --ink:#191919; --ink2:#666; --grid:#e7e7e7; --axis:#c2c2c2; --wall:#8a8a8a;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --good:#0aac23; --warning:#fbb315; --critical:#dc3c3d; --ring:rgba(11,11,11,.10); }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030;
+  --axis:#474747; --wall:#7a7a7a; --s1:#338ced; --s2:#e76624; --s3:#00a888; --ring:rgba(255,255,255,.10); } }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px 20px 32px; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
+h1 { font-size: 18px; margin: 0; }
+h2 { font-size: 14px; margin: 0; }
+button, header a { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 4px 12px; cursor: pointer; text-decoration: none; }
+button[aria-pressed=true] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+.group { display: flex; gap: 4px; }
+#wait { padding: 10px 14px; margin-bottom: 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--axis); }
+#tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.card { background: var(--surface); border: 1px solid var(--ring); border-radius: 8px; padding: 12px 14px; min-width: 0; }
+.label, .sub { color: var(--ink2); font-size: 12px; }
+.value { font-size: 22px; font-weight: 600; }
+.dot { font-size: 18px; margin-right: 6px; }
+main { display: grid; grid-template-columns: minmax(300px, 5fr) 8fr; gap: 12px; align-items: start; }
+#charts { display: grid; gap: 12px; }
+.head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+.keys { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-left: auto; font-size: 13px; }
+.keys b { font-variant-numeric: tabular-nums; }
+.key { display: inline-block; width: 14px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 5px; }
+.key.round { width: 10px; height: 10px; border: 0; border-radius: 50%; }
+.key.ring { width: 10px; height: 10px; border: 2px solid; border-radius: 50%; }
+canvas { display: block; width: 100%; }
+.plot { height: 140px; margin-top: 4px; cursor: crosshair; }
+#tip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 6px 10px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.15); z-index: 2; }
+#log { list-style: none; margin: 6px 0 0; padding: 0; height: 190px; overflow-y: auto; font-size: 13px; }
+#log li { padding: 3px 0; border-top: 1px solid var(--grid); overflow-wrap: anywhere; }
+#log time { color: var(--ink2); margin-right: 8px; font-variant-numeric: tabular-nums; }
+#left { display: grid; gap: 12px; }
+details { margin-top: 12px; }
+summary { cursor: pointer; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; font-size: 13px; width: 100%; }
+th, td { text-align: right; padding: 3px 10px; border-top: 1px solid var(--grid); white-space: nowrap; }
+th { color: var(--ink2); font-weight: 500; }
+[hidden] { display: none !important; }
+@media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } #tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>로봇 실시간 그래프</h1>
+  <div class="group" id="ranges" role="group" aria-label="보는 시간"></div>
+  <button id="pause" aria-pressed="false">화면 멈추기</button>
+  <a href="/csv">CSV 저장</a>
+</header>
+<div id="wait" role="status">연결하는 중...</div>
+<div id="tiles">
+  <div class="card"><div class="label">안전 상태</div><div class="value" id="level">–</div><div class="sub" id="reason">&nbsp;</div></div>
+  <div class="card"><div class="label">실제 속도</div><div class="value" id="speed">–</div><div class="sub">최근 0.5초 평균</div></div>
+  <div class="card"><div class="label">걸은 거리</div><div class="value" id="walked">–</div><div class="sub">그래프를 켠 뒤부터</div></div>
+  <div class="card"><div class="label">시뮬레이션 빠르기</div><div class="value" id="rtf">–</div><div class="sub" id="rtfsub">1.0배 = 실제 시간과 같음</div></div>
+</div>
+<main>
+  <div id="left">
+    <div class="card">
+      <div class="head"><h2>위치</h2><span class="sub">Gazebo 첫 화면과 같은 방향 (위 = +x)</span></div>
+      <div class="keys" style="margin:4px 0 6px">
+        <span><i class="key round" style="background:var(--s1)"></i>로봇(실제)</span>
+        <span><i class="key ring" style="border-color:var(--s2)"></i>로봇이 생각하는 자리</span>
+        <span><i class="key round" style="background:var(--s3)"></i>사람</span>
+      </div>
+      <canvas id="map" role="img" aria-label="집 지도 위의 로봇과 사람. 좌표는 아래 표에 있습니다."></canvas>
+    </div>
+    <div class="card"><h2>명령과 보고</h2><ul id="log" tabindex="0" aria-label="명령과 보고"></ul></div>
+  </div>
+  <div id="charts"></div>
+</main>
+<details class="card" id="table"><summary>표로 보기 (1초 간격, 최근 30개)</summary><div class="scroll"><table><thead></thead><tbody></tbody></table></div></details>
+<div id="tip" hidden></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const clock = t => new Date(t * 1000).toTimeString().slice(0, 8);
+const RANGES = [[30, "30초"], [120, "2분"], [600, "10분"], [3600, "1시간"]];
+const LEVEL = { NORMAL: ["정상", "●", "--good"], CAUTION: ["주의: 속도 줄임", "▲", "--warning"], STOP: ["정지", "■", "--critical"], FAULT: ["고장 정지", "✖", "--critical"], RESUME: ["풀림", "●", "--good"] };
+const CHARTS = [
+  { title: "속도", unit: "m/s", sub: "명령대로 가는지, 헛돌지 않는지", low: 0, high: 0.3, lines: [["cmd", "명령", "--s1"], ["odom", "로봇이 잰 값", "--s2"], ["real", "실제", "--s3"]] },
+  { title: "앞 장애물까지 거리", unit: "m", sub: "앞 ±30도. 2 m가 넘거나 트여 있으면 맨 위", low: 0, high: 2, cap: 2, lines: [["front", "거리", "--s1"]],
+    refs: d => [[d.near, "감속 " + d.near.toFixed(1), -1], [d.stop, "정지 " + d.stop.toFixed(1), 1]] },
+  { title: "위치 추정 오차", unit: "m", sub: "생각하는 자리와 실제 자리의 거리. 움직일 때 새로 잼", low: 0, high: 0.3, lines: [["loc", "오차", "--s1"]] },
+  { title: "사람과의 거리", unit: "m", sub: "로봇 가운데에서 사람까지", low: 0, high: 3, lines: [["person", "거리", "--s1"]], optional: true },
+  { title: "미끄러짐: 바퀴와 자이로의 회전 차이", unit: "rad/s", sub: "기준을 잇달아 넘으면 감속, 정지", low: 0, high: 0.4, lines: [["slip", "차이", "--s1"]], optional: true,
+    refs: () => { const v = last("limit"); return v == null ? [] : [[v, "기준 " + v.toFixed(2), -1]]; } },
+];
+const L = 40, R = 12, T = 16, B = 20;         // 그래프 안쪽 여백
+let rows = [], events = [], info = null, id = "", next = 0, col = {}, range = 30, frozen = null, hover = null, plan = null, lost = false, drift = 0;
+
+const last = k => rows.length ? rows[rows.length - 1][col[k]] : null;
+const end = () => frozen ?? Date.now() / 1000 + drift;     // 자료의 시계(WSL)로 지금
+const show = (k, v) => v == null ? "–" : k === "front" && v < 0 ? "트임" : v.toFixed(2);
+function find(t) {                            // t에 가장 가까운 줄
+  let a = 0, b = rows.length - 1;
+  while (a < b) { const m = (a + b) >> 1; rows[m][0] < t ? a = m + 1 : b = m; }
+  if (a > 0 && t - rows[a - 1][0] < rows[a][0] - t) a--;
+  return rows[a];
+}
+function start(t) { let a = 0, b = rows.length; while (a < b) { const m = (a + b) >> 1; rows[m][0] < t ? a = m + 1 : b = m; } return a; }
+function fit(c) {                             // 화면 배율에 맞춘 캔버스
+  const k = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== Math.round(w * k) || c.height !== Math.round(h * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); }
+  const g = c.getContext("2d"); g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, h);
+  g.font = '11px system-ui, "Segoe UI", "Malgun Gothic", sans-serif';
+  return [g, w, h];
+}
+function ticks(lo, hi) {
+  const raw = (hi - lo) / 4, p = 10 ** Math.floor(Math.log10(raw)), s = [1, 2, 2.5, 5, 10].find(k => k * p >= raw * 0.999) * p, out = [];
+  for (let v = Math.ceil(lo / s - 1e-9) * s; v <= hi + 1e-9; v += s) out.push(v);
+  return [out, s];
+}
+
+for (const c of CHARTS) {
+  const card = c.card = el("section", undefined, "card"), head = el("div", undefined, "head"), keys = el("div", undefined, "keys");
+  head.append(el("h2", `${c.title} (${c.unit})`), el("span", c.sub, "sub"), keys);
+  c.now = c.lines.map(([, name, color]) => {
+    const s = el("span"), i = el("i", undefined, "key"), b = el("b", "–");
+    if (c.lines.length > 1) { i.style.borderColor = `var(${color})`; s.append(i, name + " "); } else s.append("지금 ");
+    s.append(b); keys.append(s); return b;
+  });
+  c.canvas = el("canvas", undefined, "plot"); c.canvas.tabIndex = 0; c.canvas.setAttribute("role", "img");
+  c.canvas.setAttribute("aria-label", `${c.title} 그래프. 좌우 화살표로 값을 읽습니다. 값은 아래 표에도 있습니다.`);
+  c.canvas.onpointermove = e => { hover = { c, x: e.offsetX, px: e.clientX, py: e.clientY }; draw(); };
+  c.canvas.onpointerleave = c.canvas.onblur = () => { hover = null; draw(); };
+  c.canvas.onkeydown = e => {
+    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d) return;
+    e.preventDefault();
+    const w = c.canvas.clientWidth, box = c.canvas.getBoundingClientRect();
+    const x = Math.min(w - R, Math.max(L, (hover && hover.c === c ? hover.x : w - R) + d * 6));
+    hover = { c, x, px: box.left + x, py: box.top + 30 }; draw();
+  };
+  card.append(head, c.canvas); $("charts").append(card);
+}
+for (const [s, name] of RANGES) {
+  const b = el("button", name); b.setAttribute("aria-pressed", s === range);
+  b.onclick = () => { range = s; for (const o of $("ranges").children) o.setAttribute("aria-pressed", o === b); draw(); };
+  $("ranges").append(b);
+}
+$("pause").onclick = () => { frozen = frozen == null ? end() : null; $("pause").setAttribute("aria-pressed", frozen != null); $("pause").textContent = frozen == null ? "화면 멈추기" : "이어서 보기"; draw(); };
+
+function chart(c, hoverRow) {
+  const has = c.lines.some(([k]) => rows.some(r => r[col[k]] != null));
+  c.card.hidden = c.optional && !has;
+  if (c.card.hidden) return;
+  const [g, w, h] = fit(c.canvas), t1 = end(), t0 = t1 - range, from = Math.max(0, start(t0) - 1), to = Math.min(rows.length, start(t1) + 1);
+  let lo = c.low, hi = c.high;                // 0 근처의 떨림(0.03)으로는 눈금을 늘리지 않는다
+  if (!c.cap) for (let i = from; i < to; i++) for (const [k] of c.lines) { const v = rows[i][col[k]]; if (v != null) { if (v < lo - 0.03) lo = v; hi = Math.max(hi, v); } }
+  const [marks, step] = ticks(lo, hi); hi = Math.max(hi, Math.ceil(hi / step - 1e-9) * step); lo = Math.min(lo, Math.floor(lo / step + 1e-9) * step);
+  const X = t => L + (t - t0) / range * (w - L - R), Y = v => T + (hi - v) / (hi - lo) * (h - T - B), ink = css("--ink2");
+  g.lineWidth = 1; g.fillStyle = ink; g.textAlign = "right"; g.textBaseline = "middle";
+  for (const v of ticks(lo, hi)[0]) {
+    g.strokeStyle = css(Math.abs(v) < 1e-9 ? "--axis" : "--grid"); g.beginPath(); g.moveTo(L, Math.round(Y(v)) + .5); g.lineTo(w - R, Math.round(Y(v)) + .5); g.stroke();
+    g.fillText(v.toFixed(step < 0.1 ? 2 : 1), L - 6, Y(v));
+  }
+  g.textAlign = "center"; g.textBaseline = "alphabetic";
+  const gap = [5, 10, 30, 60, 120, 300, 600, 900].find(s => range / s <= Math.max(2, (w - L - R) / 90));
+  for (let t = Math.ceil(t0 / gap) * gap; t <= t1; t += gap) if (X(t) > L + 24 && X(t) < w - R - 24) g.fillText(clock(t), X(t), h - 5);
+  for (const e of events) if (e.kind === "safety" && e.t > t0 && e.t < t1) {      // 안전 사건은 모든 그래프의 같은 자리에
+    const [, icon, color] = LEVEL[e.level] || LEVEL.CAUTION;
+    g.strokeStyle = css("--axis"); g.beginPath(); g.moveTo(X(e.t), T); g.lineTo(X(e.t), h - B); g.stroke();
+    g.fillStyle = css(color); g.fillText(icon, X(e.t), T - 4);
+  }
+  c.refNow = c.refs && info ? c.refs(info) : [];
+  for (const [v, name, side] of c.refNow) {
+    g.strokeStyle = g.fillStyle = ink; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - R, Y(v)); g.stroke(); g.setLineDash([]);
+    c.refText = () => { for (const [v, name, side] of c.refNow) { const y = Y(v) + (side < 0 ? -4 : 12); g.textAlign = "right"; g.lineWidth = 3; g.strokeStyle = css("--surface"); g.strokeText(name, w - R, y); g.fillStyle = ink; g.fillText(name, w - R, y); } };
+  }
+  g.save(); g.beginPath(); g.rect(L, T - 2, w - L - R, h - T - B + 4); g.clip();
+  g.lineWidth = 2; g.lineJoin = g.lineCap = "round";
+  const val = (k, v) => c.cap && (v < 0 || v > c.cap) ? c.cap : v;
+  for (const [k, , color] of c.lines) {
+    g.strokeStyle = css(color); g.beginPath(); let prev = null;
+    for (let i = from; i < to; i++) {
+      const v = rows[i][col[k]], t = rows[i][0];
+      if (v == null) { prev = null; continue; }
+      prev != null && t - prev < 1 ? g.lineTo(X(t), Y(val(k, v))) : g.moveTo(X(t), Y(val(k, v)));
+      prev = t;
+    }
+    g.stroke();
+  }
+  g.restore();
+  if (c.refNow.length) c.refText();
+  const at = hoverRow || (rows.length ? find(t1) : null);
+  c.lines.forEach(([k], i) => c.now[i].textContent = at ? show(k, at[col[k]]) : "–");
+  if (hoverRow && hoverRow[0] >= t0) {
+    g.strokeStyle = ink; g.lineWidth = 1; g.beginPath(); g.moveTo(X(hoverRow[0]), T); g.lineTo(X(hoverRow[0]), h - B); g.stroke();
+    for (const [k, , color] of c.lines) if (hoverRow[col[k]] != null) {
+      g.beginPath(); g.arc(X(hoverRow[0]), Y(val(k, hoverRow[col[k]])), 4, 0, 7); g.fillStyle = css(color); g.strokeStyle = css("--surface"); g.lineWidth = 2; g.stroke(); g.fill();
+    }
+  }
+}
+
+function map(row) {
+  if (!plan) return;
+  const c = $("map"), W = plan.h * plan.res, H = plan.w * plan.res;
+  c.style.height = c.clientWidth * H / W + "px";
+  const [g, w] = fit(c), k = w / W, SX = y => (plan.oy + W - y) * k, SY = x => (plan.ox + H - x) * k;
+  const colors = css("--wall") + css("--page") + css("--surface");
+  if (plan.colors !== colors) {               // 벽 그림은 색이 바뀔 때만 다시 만든다. 지도의 한 줄(y)이 화면의 한 칸(가로)이 되게 돌린다
+    const rgb = n => css(n).replace(/^#(.)(.)(.)$/, "#$1$1$2$2$3$3").match(/[0-9a-f]{2}/gi).map(v => parseInt(v, 16));
+    const wall = rgb("--wall"), out = rgb("--page"), free = rgb("--surface"), im = new ImageData(plan.h, plan.w);
+    for (let j = 0; j < plan.h; j++) for (let i = 0; i < plan.w; i++) {
+      const v = plan.bytes[j * plan.w + i];
+      im.data.set([...(v < 90 ? wall : v < 250 ? out : free), 255], ((plan.w - 1 - i) * plan.h + j) * 4);
+    }
+    plan.img = document.createElement("canvas"); plan.img.width = plan.h; plan.img.height = plan.w; plan.img.getContext("2d").putImageData(im, 0, 0);
+    plan.colors = colors;
+  }
+  g.imageSmoothingEnabled = false; g.drawImage(plan.img, 0, 0, w, H * k);
+  g.fillStyle = css("--ink2"); g.textAlign = "center";
+  for (const p of plan.places) g.fillText(p.name, SX(p.y), SY(p.x) + 4);
+  if (!row) return;
+  const v = n => row[col[n]], t1 = row[0], t0 = end() - range;
+  g.strokeStyle = css("--s1"); g.lineWidth = 2; g.lineJoin = "round"; g.globalAlpha = .55; g.beginPath(); let prev = null;
+  for (let i = start(t0); i < rows.length && rows[i][0] <= t1; i++) {
+    const x = rows[i][col.x], y = rows[i][col.y];
+    if (x == null) { prev = null; continue; }
+    prev && Math.hypot(x - prev[0], y - prev[1]) < .5 ? g.lineTo(SX(y), SY(x)) : g.moveTo(SX(y), SY(x)); prev = [x, y];
+  }
+  g.stroke(); g.globalAlpha = 1;
+  const dot = (x, y, color) => { g.beginPath(); g.arc(SX(y), SY(x), 6, 0, 7); g.strokeStyle = css("--surface"); g.lineWidth = 4; g.stroke(); g.fillStyle = css(color); g.fill(); };
+  if (v("px") != null) dot(v("px"), v("py"), "--s3");
+  if (v("x") != null) {
+    const a = v("yaw"), x = SX(v("y")), y = SY(v("x"));
+    dot(v("x"), v("y"), "--s1");              // 삐져나온 선이 보는 방향
+    g.strokeStyle = css("--s1"); g.lineWidth = 3; g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(a) * 14, y - Math.cos(a) * 14); g.stroke();
+  }
+  if (v("ex") != null) { g.beginPath(); g.arc(SX(v("ey")), SY(v("ex")), 10, 0, 7); g.strokeStyle = css("--s2"); g.lineWidth = 2; g.stroke(); }
+}
+
+function tip(row) {
+  const t = $("tip"); t.hidden = !row; if (!row) return;
+  t.replaceChildren(el("div", clock(row[0]), "sub"));
+  const line = (value, name, color) => { const d = el("div"); if (color) { const i = el("i", undefined, "key"); i.style.borderColor = `var(${color})`; d.append(i); } d.append(el("b", value), " ", el("span", name, "sub")); t.append(d); };
+  for (const [k, name, color] of hover.c.lines) line(show(k, row[col[k]]) + (row[col[k]] >= 0 && row[col[k]] != null ? " " + hover.c.unit : ""), name, color);
+  for (const [, name] of hover.c.refNow) line(name, hover.c.unit);
+  for (const e of events) if (e.kind === "safety" && Math.abs(e.t - row[0]) < range / 100) line((LEVEL[e.level] || LEVEL.CAUTION)[1] + " " + e.text, "안전");
+  const b = t.getBoundingClientRect();
+  t.style.left = (hover.px + 14 + b.width > innerWidth ? hover.px - 14 - b.width : hover.px + 14) + "px";
+  t.style.top = Math.min(hover.py + 14, innerHeight - b.height - 4) + "px";
+}
+
+function draw() {
+  if (!info) return;
+  const w = hover && hover.c.canvas.clientWidth;
+  let row = hover && rows.length && hover.x >= L && hover.x <= w - R ? find(end() - range + (hover.x - L) / (w - L - R) * range) : null;
+  if (row && row[0] < end() - range - 1) row = null;
+  for (const c of CHARTS) chart(c, row);
+  map(row || (rows.length ? find(end()) : null)); tip(row);
+}
+
+function tiles() {
+  const [name, icon, color] = LEVEL[info.level.level] || ["안전 노드 없음", "○", "--ink2"], d = el("span", icon, "dot"); d.style.color = `var(${color})`;
+  $("level").replaceChildren(d, name);
+  const why = [...events].reverse().find(e => e.kind === "safety");
+  $("reason").textContent = info.level.level && info.level.level !== "NORMAL" && why ? why.text : "\u00a0";
+  const v = last("real"); $("speed").textContent = v == null ? "–" : (Math.abs(v) < 0.005 ? 0 : v).toFixed(2) + " m/s";
+  $("walked").textContent = info.walked.toFixed(1) + " m";
+  $("rtf").textContent = info.rtf == null ? "–" : info.rtf.toFixed(2) + "배";
+  $("rtfsub").textContent = info.rtf != null && info.rtf < 0.9 ? "▲ 느림: 이때 잰 값은 믿기 어려움" : "1.0배 = 실제 시간과 같음";
+  $("wait").hidden = !lost && v != null;
+  $("wait").textContent = lost ? "monitor와 연결이 끊겼습니다. 터미널에서 ros2 run home_robot monitor 가 켜져 있는지 확인하세요."
+    : "로봇의 값을 기다리는 중입니다. 시뮬레이션이 켜져 있는지, 모든 터미널의 ROS_DOMAIN_ID가 같은지 확인하세요.";
+}
+let logged = "";
+function log() {
+  const list = events.filter(e => e.kind !== "safety").slice(-100), key = list.length + ":" + (list.length ? list[list.length - 1].t : 0);
+  if (key === logged) return; logged = key;
+  $("log").replaceChildren(...list.reverse().map(e => { const li = el("li"); li.append(el("time", clock(e.t)), e.kind === "command" ? el("b", "명령: " + e.text) : e.text); return li; }));
+}
+function table() {
+  if (!$("table").open || !rows.length) return;
+  const cs = CHARTS.filter(c => !c.card.hidden).flatMap(c => c.lines.map(([k, name]) => [k, `${c.lines.length > 1 ? c.title + " " + name : c.title.split(":")[0]} (${c.unit})`]));
+  if (last("limit") != null) cs.push(["limit", "미끄러짐 기준 (rad/s)"]);
+  cs.push(["x", "로봇 x"], ["y", "로봇 y"], ["ex", "추정 x"], ["ey", "추정 y"], ["px", "사람 x"], ["py", "사람 y"]);
+  const line = (tag, cells) => { const tr = el("tr"); tr.append(...cells.map(v => el(tag, v))); return tr; };
+  $("table").querySelector("thead").replaceChildren(line("th", ["시각", ...cs.map(c => c[1])]));
+  const e = end(), out = []; for (let i = 0; i < 30 && e - i > rows[0][0]; i++) { const r = find(e - i); out.push(line("td", [clock(r[0]), ...cs.map(([k]) => show(k, r[col[k]]))])); }
+  $("table").querySelector("tbody").replaceChildren(...out);
+}
+$("table").ontoggle = table;
+
+async function poll() {
+  try {
+    const d = await (await fetch(`/data?since=${next}&id=${id}`, { signal: AbortSignal.timeout(4000) })).json();
+    if (d.id !== id) { rows = []; id = d.id; frozen = null; }
+    d.cols.forEach((k, i) => col[k] = i);
+    rows = rows.concat(d.rows); if (rows.length > 36500) rows = rows.slice(-36000);
+    events = d.events; next = d.next; info = d; lost = false; drift = d.now - Date.now() / 1000;
+  } catch (e) { lost = true; if (!info) $("wait").textContent = "연결하는 중..."; }
+  if (info) { tiles(); log(); draw(); }
+  setTimeout(poll, 200);
+}
+setInterval(table, 1000);
+addEventListener("resize", draw);
+fetch("/map").then(r => r.json()).then(m => { plan = m; m.bytes = Uint8Array.from(atob(m.cells), c => c.charCodeAt(0)); draw(); });
+poll();
+</script>
+</body>
+</html>

@@ -28,6 +28,7 @@ TurtleBot3 burger(Gazebo house 월드)가 한국어 명령을 LLM(Ollama qwen3.5
 │   │   ├── arm_station.py      노드: 팔과 물건을 Gazebo와 잇기 (시뮬레이션 전용)
 │   │   ├── person_sim.py       노드: 사람·침대 모형 (시뮬레이션 전용)
 │   │   ├── person_keys.py      방향키로 사람 모형 움직이기 (시뮬레이션 전용)
+│   │   ├── monitor.py          노드: 측정값을 모아 브라우저에 실시간 그래프로 보이기, CSV 저장
 │   │   ├── go2_body.py         노드: Go2의 LiDAR에서 자기 다리 지우기, 땅을 딛은 발 알아내기
 │   │   ├── agent_node.py       노드: 명령 받기, Nav2 액션, 안전 상태 확인
 │   │   ├── safety_guard.py     노드: 위급어, 근접, 막힘, 미끄러짐, 충격, 센서 끊김 -> 정지
@@ -45,6 +46,7 @@ TurtleBot3 burger(Gazebo house 월드)가 한국어 명령을 LLM(Ollama qwen3.5
 │   ├── config/                 places.yaml, safety.yaml(임계값과 근거), nav2_burger.yaml, stop_words.txt, schedule.yaml(일정 예시), safety_go2.yaml(Go2용 덮어쓰기)
 │   ├── data/                   지시 해석 평가 문장 60개
 │   ├── launch/                 sim / app / map / gazebo_house / go2(로봇개)
+│   ├── web/                    monitor.html (실시간 그래프 화면)
 │   └── maps/                   house 지도
 ├── tools/                      점검·평가·실험 스크립트 (아래 "점검과 실험")
 ├── docs/스킬_명세서.md
