@@ -480,8 +480,10 @@ class AgentNode(Node):
         threading.Thread(target=self.run, args=(text,), daemon=True).start()
 
     def check_alarm(self):
-        """알람 시각이 다가오면 깨우러 간다. 다른 일을 하는 중이면 끝날 때까지 다음 초에 다시 본다."""
-        if self.busy.locked() or self.pose_missing() or not self.busy.acquire(blocking=False):
+        """알람 시각이 다가오면 깨우러 간다. 다른 일을 하는 중이면 끝날 때까지 다음 초에 다시 본다.
+        알람이 있는지는 busy를 잡지 않고 본다. 잡고 보면 그 순간 온 명령을 '다른 일을 하고 있다'며 버린다.
+        PC가 잠깐 멈췄다 풀리면 밀린 확인과 명령이 함께 실행되어, 그때 온 명령 33개 중 25개를 버렸다(2026-12-31 시험)."""
+        if self.busy.locked() or self.pose_missing() or not assist.ready_alarms() or not self.busy.acquire(blocking=False):
             return
         if t := assist.due():
             threading.Thread(target=self.run, args=(f"[알람] {t:%H:%M}에 깨우기", planner.wake_order(t)), daemon=True).start()

@@ -52,11 +52,16 @@ def cancel_alarm() -> str:
     return f"성공: 알람 {n}개를 지웠어요." if n else "성공: 맞춰 둔 알람이 없어요."
 
 
+def ready_alarms(now=None):
+    """출발할 때가 된 알람들. 보기만 하고 꺼내지 않는다."""
+    now = now or datetime.now()
+    return [t for t in alarms() if t - timedelta(seconds=LEAD) <= now]
+
+
 def due(now=None):
     """출발할 때가 된 알람을 하나 꺼낸다. 10분 넘게 지난 것은 버린다(로봇이 꺼져 있던 동안의 알람)."""
     now = now or datetime.now()
-    ts = alarms()
-    ready = [t for t in ts if t - timedelta(seconds=LEAD) <= now]
+    ts, ready = alarms(), ready_alarms(now)
     if not ready:
         return None
     save_alarms([t for t in ts if t not in ready])
