@@ -52,6 +52,15 @@ cd ~/capstone_ws && source ~/turtlebot3_ws/install/setup.bash && colcon build --
 | `옥상으로 가 줘` | `거부: 장소 목록에 없는 곳이다.` 움직이지 않음 |
 | `집 한 바퀴 돌아 줘` | 거실, 주방, 침실을 차례로 지남 (2분 남짓) |
 
+**마이크로 명령하기**(선택): 처음 한 번 캡스톤 폴더에서 `bash tools/setup_voice.sh`(약 300 MB 내려받기), 그다음 터미널 3을 이렇게 켭니다.
+```bash
+python3 tools/mic_check.py                    # 마이크 시험 (캡스톤 폴더에서, 로봇 없이)
+ros2 run home_robot command_input --mic       # 키보드와 마이크 둘 다
+```
+- 이동·청소 같은 명령: 그냥 Enter를 누르고 8초 안에 말합니다. Enter 없이 한 말은 로봇에 보내지 않습니다.
+- `멈춰`, `그만해`, `정지`: Enter 없이도 듣고 바로 보냅니다. 말이 끝난 것을 확인하고 인식하느라 말이 끝난 뒤 0.7초쯤 걸리므로, 급하면 키보드나 비상정지를 씁니다.
+- 음성 인식은 PC 안에서만 하고 녹음은 저장하지 않습니다. 짧은 `재개`는 잘못 들을 때가 많으니 안 되면 키보드로 입력합니다.
+
 **비상정지**(키보드 입력이 안 될 때): `ros2 topic pub --once /robot/estop std_msgs/msg/Empty`
 **끝내기**: 터미널 3 → 2 → 1 순서로 `Ctrl+C`.
 
@@ -80,8 +89,11 @@ cd ~/capstone_ws && source ~/turtlebot3_ws/install/setup.bash && colcon build --
 | `Package 'home_robot' not found` | 작업공간을 불러오지 않음 | `source ~/capstone_ws/install/setup.bash` |
 | config나 launch를 추가했는데 반영 안 됨 | 새 파일은 빌드해야 연결됨 | `cd ~/capstone_ws && colcon build --symlink-install` |
 | 첫 명령에 1분 넘게 답이 없음 | 모델을 GPU에 올리는 중 | 한 번만 기다리면 다음부터 1초 안팎 |
+| `마이크를 열지 못했다` | WSL의 소리 서버가 멈춤(PC 절전 뒤 등) | WSL 작업을 모두 끄고 Windows PowerShell에서 `wsl --shutdown`, WSL을 다시 켬. Windows 설정에서 마이크 권한도 확인 |
 | `로봇> 오류: ConnectError` | Ollama가 꺼져 있음 | `bash tools/ollama_start.sh` |
 | 로봇이 어떤 명령에도 움직이지 않음 | 안전 정지가 걸려 있음 | `지금 어디야?`로 이유를 확인하고, 안전하면 `재개` |
+| 앞에 아무것도 없는데 `막힘`(STUCK) 정지, `Nav2 상태 6` 실패 | PC가 버거워 시뮬레이션이 느리게 감. 다른 터미널의 `gz stats`에서 Factor가 0.5보다 낮은지 확인 | 최신 코드로 바꾸고 터미널 1, 2를 다시 켬. `gui:=true rviz:=true`를 빼고 실행 |
+| `재개`라고 했는데 움직이지 않음 | `재개`는 정지만 풀고 하던 일은 이어서 하지 않음 | 명령을 다시 입력 |
 | `SENSOR_MISSING`, `ODOM_DROPOUT` 정지 | PC가 버거워 센서 메시지가 밀림 | 다른 프로그램이나 다른 세션을 끄고 `재개` |
 | `POSE_UNSURE` 실패 | LiDAR로 본 벽이 지도와 달라 위치를 믿을 수 없음 | 시뮬레이션을 다시 켜서 위치를 처음으로 맞춤. 지도나 월드를 바꿨다면 `tools/sdf_to_map.py`로 지도를 다시 만듦 |
 | 다른 사람의 로봇이 같이 움직임 | 같은 네트워크에서 도메인 번호가 겹침 | 모든 터미널에서 `ROS_DOMAIN_ID`를 다른 번호로 |

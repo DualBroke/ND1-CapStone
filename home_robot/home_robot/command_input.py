@@ -1,17 +1,26 @@
 """터미널 입력 -> /robot/command,  /robot/report 와 /safety/event 를 화면에 보여 준다.
 
   ros2 run home_robot command_input
+  ros2 run home_robot command_input --mic     # 키보드와 마이크 둘 다 (먼저 bash tools/setup_voice.sh)
   "끝"을 입력하면 끝난다. "멈춰"는 바로 정지, "재개"는 정지를 푼다.
+마이크: 정지하는 말은 언제나 듣고 바로 보낸다. 다른 명령은 그냥 Enter를 누른 뒤 LISTEN초 안에 시작한 한 마디만 보낸다.
+옆 사람의 말이나 TV 소리에 로봇이 움직이지 않게 하기 위해서다.
 """
 import json
 import readline  # noqa: F401  불러오기만 해도 input()의 백스페이스가 한글을 글자 단위로 지운다
+import sys
 import threading
+import time
 
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
 from std_msgs.msg import String
+
+from .stopwords import is_stop
+
+LISTEN = 8.0      # Enter를 누른 뒤 말을 시작할 때까지 기다리는 시간 [s]
 
 
 class CommandInput(Node):
@@ -20,6 +29,28 @@ class CommandInput(Node):
         self.pub = self.create_publisher(String, "/robot/command", 10)
         self.create_subscription(String, "/robot/report", lambda m: print(f"\r{m.data}\n명령> ", end=""), 10)
         self.create_subscription(String, "/safety/event", self.on_event, 10)
+        self.voice, self.asked = None, 0.0            # 마이크, Enter를 누른 시각 (0 = 누르지 않음)
+
+    def start_mic(self):
+        from .voice import Voice
+        print("마이크를 준비하는 중...")
+        self.voice = Voice(self.on_voice)
+        if self.voice.start():
+            print("마이크 준비됨. 그냥 Enter를 누르고 말하세요. \"멈춰\"는 Enter 없이도 듣습니다.")
+        else:
+            print(f"[마이크] {self.voice.error}\n키보드로는 계속 쓸 수 있습니다.")
+            self.voice = None
+
+    def on_voice(self, text, began):
+        if is_stop(text):
+            note = ""
+        elif self.asked and self.asked - 0.5 <= began <= self.asked + LISTEN:
+            note, self.asked = "", 0.0
+        else:
+            note = "  (보내지 않음: Enter를 누르고 말하세요)"
+        print(f"\r[들은 말] {text}{note}\n명령> ", end="", flush=True)
+        if not note:
+            self.pub.publish(String(data=text))
 
     def on_event(self, msg):
         e = json.loads(msg.data)
@@ -38,6 +69,8 @@ def main():
     node = CommandInput()
     spinner = threading.Thread(target=spin, args=(node,), daemon=True)
     spinner.start()
+    if "--mic" in sys.argv:
+        node.start_mic()
     try:
         while rclpy.ok():
             try:
@@ -49,6 +82,9 @@ def main():
                 break
             if text:
                 node.pub.publish(String(data=text))
+            elif node.voice:
+                node.asked = time.time()
+                print("듣고 있습니다. 말하세요.")
     except (KeyboardInterrupt, EOFError):
         pass
     rclpy.try_shutdown()

@@ -71,7 +71,7 @@ cd <캡스톤 폴더>    # tools 폴더가 있는 곳. 예: cd /mnt/e/Coding/Sch
 source ~/capstone_ws/install/setup.bash && export ROS_DOMAIN_ID=30 && bash tools/ollama_start.sh
 ros2 launch home_robot sim.launch.py gui:=true     # 터미널 1: 시뮬레이션
 ros2 launch home_robot app.launch.py               # 터미널 2: 에이전트 + 안전 감시
-ros2 run home_robot command_input                  # 터미널 3: 명령 입력
+ros2 run home_robot command_input                  # 터미널 3: 명령 입력 (마이크도 쓰려면 --mic, Runbook 3장)
 ```
 수치를 다시 내려면: `bash tools/run_checks.sh` (시나리오와 안전 점검), `bash tools/run_eval.sh 106` (30개 평가), `bash tools/run_experiments.sh` (실험)
 
