@@ -19,6 +19,7 @@ from launch_ros.actions import Node
 
 from home_robot import sim_models
 
+GAZEBO_SHARE = "/usr/share/gazebo-11"
 
 def number(context, name):
     v = LaunchConfiguration(name).perform(context).strip()
@@ -40,6 +41,11 @@ def spawn(context):
 
 def generate_launch_description():
     os.environ.setdefault("TURTLEBOT3_MODEL", "burger")   # 아래 launch 파일들이 읽는다
+    # gazebo_ros의 launch는 Gazebo 기본 자료 경로를 빼먹어 화면(gzclient)이 셰이더를 못 찾고 바로 꺼진다
+    res = os.environ.get("GAZEBO_RESOURCE_PATH", "")
+    if GAZEBO_SHARE not in res.split(os.pathsep):
+        os.environ["GAZEBO_RESOURCE_PATH"] = os.pathsep.join(filter(None, [GAZEBO_SHARE, res]))
+    os.environ.setdefault("GAZEBO_MODEL_DATABASE_URI", "")  # 인터넷에서 모델 목록을 받느라 멈추지 않게
     tb3 = get_package_share_directory("turtlebot3_gazebo")
     gz = get_package_share_directory("gazebo_ros")
     world = sim_models.write("house.world", sim_models.world_sdf())
