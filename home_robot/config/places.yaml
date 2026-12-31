@@ -17,6 +17,7 @@ places:
   dock:        {ko: [충전소, 충전 도크],   x: -2.0, y: -1.5, yaw: 0.0}
 via:           # 우회용 경유점 (실패 복구 때 LLM이 고를 수 있다)
   hallway:     {ko: [복도],               x: -1.0, y: 0.45}
+  counter:     {ko: [주방 작업대],        x: 4.2,  y: 0.9,  yaw: 0.0}    # 팔이 물건을 실어 주는 자리 (arm_model.STATION 앞)
 forbidden: []  # 금지 구역 예: - {name: bathroom, xmin: 0.0, xmax: 1.0, ymin: 0.0, ymax: 1.0}
 routes:        # 순찰·청소 경로 (2단계). 확인: python tools/check_places.py
   # all: 장소 이름 목록 = 집 한 바퀴 (방마다 0.3 m 안으로 지나가야 방문으로 친다)

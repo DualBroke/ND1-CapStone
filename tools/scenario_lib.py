@@ -136,7 +136,8 @@ class Harness(Node):
         """시나리오 사이 초기화: 정지 상태면 풀고 로봇을 제자리로."""
         if self.state.get("level") not in (None, "NORMAL"):
             self.resume()
-        self.tools.reset_robot(x, y, yaw)
+        if not self.tools.reset_robot(x, y, yaw):          # 못 옮겼는데 위치 추정만 바꾸면 로봇이 엉뚱한 곳에 있다고 믿는다
+            raise RuntimeError("시뮬레이터에서 로봇을 옮기지 못했다")
         self.reports.clear()
         self.events.clear()
 

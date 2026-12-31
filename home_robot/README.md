@@ -19,6 +19,15 @@ TurtleBot3 burger(Gazebo house 월드)가 한국어 명령을 LLM(Ollama qwen3.5
 │   │   ├── order.py            ① 지시 이해 understand(): 말 -> JSON, 실행/되묻기/거절 판정
 │   │   ├── skills.py           ②④⑤ 스킬 6개 (docs/스킬_명세서.md)
 │   │   ├── planner.py          ③⑥ 계획·실행·복구 work()
+│   │   ├── assist.py           깨우기·일정·안내·따라가기·주변 설명 스킬
+│   │   ├── fetch.py            물건 배달 스킬 (물건 이름은 arm_items.py)
+│   │   ├── when.py             말에서 시각 읽기 ("내일 아침 7시 반")
+│   │   ├── person.py           LiDAR 점에서 사람 다리 찾기, 이어서 따라 보기
+│   │   ├── speaker.py          노드: 로봇의 말을 PC 스피커로 (Windows 한국어 음성)
+│   │   ├── arm_model.py        주방 작업대의 Panda 팔 (MuJoCo 물리 계산, ROS 없이 시험 가능)
+│   │   ├── arm_station.py      노드: 팔과 물건을 Gazebo와 잇기 (시뮬레이션 전용)
+│   │   ├── person_sim.py       노드: 사람·침대 모형 (시뮬레이션 전용)
+│   │   ├── go2_body.py         노드: Go2의 LiDAR에서 자기 다리 지우기, 땅을 딛은 발 알아내기
 │   │   ├── agent_node.py       노드: 명령 받기, Nav2 액션, 안전 상태 확인
 │   │   ├── safety_guard.py     노드: 위급어, 근접, 막힘, 미끄러짐, 충격, 센서 끊김 -> 정지
 │   │   ├── kalman.py           칼만 필터 + 3σ 미끄러짐 판정
@@ -31,9 +40,9 @@ TurtleBot3 burger(Gazebo house 월드)가 한국어 명령을 LLM(Ollama qwen3.5
 │   │   ├── fake_robot.py       ROS 없이 시험하는 가짜 로봇
 │   │   ├── explore_map.py      지도 자동 탐색 (참고용)
 │   │   └── paths.py            설정·기록 위치
-│   ├── config/                 places.yaml, safety.yaml(임계값과 근거), nav2_burger.yaml, stop_words.txt
+│   ├── config/                 places.yaml, safety.yaml(임계값과 근거), nav2_burger.yaml, stop_words.txt, schedule.yaml(일정 예시), safety_go2.yaml(Go2용 덮어쓰기)
 │   ├── data/                   지시 해석 평가 문장 60개
-│   ├── launch/                 sim / app / map / gazebo_house
+│   ├── launch/                 sim / app / map / gazebo_house / go2(로봇개)
 │   └── maps/                   house 지도
 ├── tools/                      점검·평가·실험 스크립트 (아래 "점검과 실험")
 ├── docs/스킬_명세서.md
@@ -80,6 +89,9 @@ ros2 run home_robot command_input
 |---|---|---|
 | `python3 tools/offline_check.py` | ROS 없이 가짜 로봇 + 실제 LLM으로 이해·계획·복구 16가지 | 1분 안팎 |
 | `bash tools/run_checks.sh` | 시나리오 S1~S8, 안전 점검 1~6 | 약 6분 |
+| `python3 tools/assist_offline.py` | ROS 없이 생활 도움 기능의 시각 읽기·깨우기·배달 흐름과 새 명령 이해 | 1분 안팎 |
+| `bash tools/run_assist.sh` | 생활 도움 11가지 (W1~W3, G1~G3, F1, L1, D1~D3) | 약 6분 |
+| `bash tools/run_go2.sh` | Go2 이동·멈춤·안내 (준비: `tools/setup_go2.sh`) | 약 3분 |
 | `bash tools/run_eval.sh 시드` | 시나리오 30개 평가 | 약 15분 |
 | `bash tools/run_experiments.sh` | 실험 E1~E4, E6과 환경을 무작위로 바꾼 주행(DR) | 약 1시간 |
 | `python3 tools/llm_eval.py` | 실험 E5 (모델별 지시 해석) | 약 2분 |

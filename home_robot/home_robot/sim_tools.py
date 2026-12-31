@@ -6,6 +6,7 @@
   tools.truth                  # 정답 위치 (x, y, yaw, v, w)  /ground_truth
 """
 import math
+import os
 import time
 
 from gazebo_msgs.msg import EntityState
@@ -13,6 +14,10 @@ from gazebo_msgs.srv import DeleteEntity, SetEntityState, SpawnEntity
 from geometry_msgs.msg import Pose, PoseWithCovarianceStamped, Twist
 from nav2_msgs.srv import ClearEntireCostmap
 from nav_msgs.msg import Odometry
+
+
+ROBOT = os.environ.get("ROBOT") or "burger"            # Gazebo 안의 로봇 이름. Go2로 시험할 때 ROBOT=go2
+ROBOT_Z = 0.275 if ROBOT == "go2" else 0.01            # 옮길 때의 몸 높이 [m]
 
 
 def wait(future, timeout=10.0):
@@ -99,10 +104,10 @@ class SimTools:
             self.pub_cmd.publish(Twist())
             time.sleep(0.05)
 
-    def reset_robot(self, x=-2.0, y=-0.5, yaw=0.0, name="burger"):
+    def reset_robot(self, x=-2.0, y=-0.5, yaw=0.0, name=ROBOT):
         """시나리오 사이 초기화: 정지 -> 순간이동 -> AMCL 초기 위치 -> 코스트맵 비우기."""
         self.stop_robot(0.5)
-        ok = self.teleport(name, x, y, yaw)
+        ok = self.teleport(name, x, y, yaw, ROBOT_Z)
         self.stop_robot(0.5)
         for _ in range(3):                      # AMCL이 받을 때까지 몇 번 보낸다
             self.set_initial(x, y, yaw)

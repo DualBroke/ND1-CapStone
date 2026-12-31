@@ -17,3 +17,6 @@ log/
 *.swp
 .DS_Store
 Thumbs.db
+
+# 개인 일정
+schedule_my.yaml

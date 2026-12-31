@@ -27,6 +27,10 @@ setup(
             "command_input = home_robot.command_input:main",
             "explore_map = home_robot.explore_map:main",
             "reporter = home_robot.reporter:main",
+            "speaker = home_robot.speaker:main",
+            "arm_station = home_robot.arm_station:main",
+            "go2_body = home_robot.go2_body:main",
+            "person_sim = home_robot.person_sim:main",
         ],
     },
 )

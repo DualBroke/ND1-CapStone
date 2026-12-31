@@ -10,7 +10,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 
 
@@ -18,14 +18,20 @@ def generate_launch_description():
     me = get_package_share_directory("home_robot")
     sim = {"use_sim_time": True}
     topics = {k: LaunchConfiguration(k) for k in ("scan_topic", "imu_topic", "odom_topic")}
+    extra = PathJoinSubstitution([me, "config", PythonExpression(
+        ["'safety_go2.yaml' if '", LaunchConfiguration("robot"), "' == 'go2' else 'safety.yaml'"])])
     return LaunchDescription([
+        DeclareLaunchArgument("robot", default_value="burger", description="burger 또는 go2"),
         DeclareLaunchArgument("scan_topic", default_value="/scan"),
-        DeclareLaunchArgument("imu_topic", default_value="/imu"),
+        DeclareLaunchArgument("imu_topic", default_value=PythonExpression(["'/imu/data' if '", LaunchConfiguration("robot"), "' == 'go2' else '/imu'"])),
         DeclareLaunchArgument("odom_topic", default_value="/odom"),
+        DeclareLaunchArgument("speak", default_value="true", description="PC 스피커로 말하기"),
         DeclareLaunchArgument("agent", default_value="true", description="에이전트 노드도 켤지"),
         Node(package="home_robot", executable="safety_guard", output="screen",
-             parameters=[os.path.join(me, "config", "safety.yaml"), sim, topics]),
+             parameters=[os.path.join(me, "config", "safety.yaml"), sim, topics, extra]),
         Node(package="home_robot", executable="reporter", output="screen", parameters=[sim]),
+        Node(package="home_robot", executable="speaker", output="screen",
+             condition=IfCondition(LaunchConfiguration("speak"))),
         Node(package="home_robot", executable="agent_node", output="screen", parameters=[sim],
              condition=IfCondition(LaunchConfiguration("agent"))),
     ])

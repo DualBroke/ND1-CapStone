@@ -29,7 +29,8 @@ def number(context, name):
 def spawn(context):
     sdf = sim_models.robot_sdf(mu=number(context, "mu"), scan_sd=number(context, "scan_sd"),
                                gyro_sd=number(context, "gyro_sd"),
-                               gyro_bias=number(context, "gyro_bias"))
+                               gyro_bias=number(context, "gyro_bias"),
+                               tray=LaunchConfiguration("arm").perform(context).lower() == "true")
     path = sim_models.write("burger.sdf", sdf)
     # spawn_turtlebot3.launch.py는 30초만 기다리는데, 이 PC에서 house 월드의 gzserver는
     # 준비까지 약 31초 걸려 로봇 생성이 실패했다. 그래서 직접 생성하며 120초까지 기다린다.
@@ -60,6 +61,7 @@ def generate_launch_description():
         DeclareLaunchArgument("gui", default_value="false", description="Gazebo 화면"),
         DeclareLaunchArgument("x_pose", default_value="-2.0"),
         DeclareLaunchArgument("y_pose", default_value="-0.5"),
+        DeclareLaunchArgument("arm", default_value="false", description="로봇 위에 쟁반"),
         DeclareLaunchArgument("mu", default_value="", description="바퀴 마찰 (빈 값 = 100000)"),
         DeclareLaunchArgument("scan_sd", default_value="", description="LiDAR 노이즈 [m]"),
         DeclareLaunchArgument("gyro_sd", default_value="", description="자이로 노이즈 [rad/s]"),

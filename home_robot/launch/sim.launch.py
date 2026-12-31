@@ -12,8 +12,10 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
-SIM_ARGS = ["gui", "mu", "scan_sd", "gyro_sd", "gyro_bias", "x_pose", "y_pose"]
+SIM_ARGS = ["gui", "mu", "scan_sd", "gyro_sd", "gyro_bias", "x_pose", "y_pose", "arm"]
 
 
 def generate_launch_description():
@@ -27,6 +29,9 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("gui", default_value="false", description="Gazebo 화면"),
         DeclareLaunchArgument("rviz", default_value="false", description="RViz 화면"),
+        DeclareLaunchArgument("assist", default_value="false", description="침대와 사람 모형 (깨우기·안내 시연)"),
+        DeclareLaunchArgument("arm", default_value="false", description="주방 작업대의 로봇 팔 (물건 배달). 준비: tools/setup_arm.sh"),
+        DeclareLaunchArgument("arm_show", default_value=LaunchConfiguration("gui"), description="팔 모양 그리기"),
         DeclareLaunchArgument("map", default_value=os.path.join(me, "maps", "house.yaml")),
         *[DeclareLaunchArgument(a, default_value="") for a in ["mu", "scan_sd", "gyro_sd", "gyro_bias"]],
         DeclareLaunchArgument("x_pose", default_value="-2.0"),
@@ -39,4 +44,9 @@ def generate_launch_description():
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(nav2, "launch", "rviz_launch.py")),
             condition=IfCondition(LaunchConfiguration("rviz"))),
+        Node(package="home_robot", executable="person_sim", output="screen",
+             condition=IfCondition(LaunchConfiguration("assist"))),
+        Node(package="home_robot", executable="arm_station", output="screen",
+             parameters=[{"show": ParameterValue(LaunchConfiguration("arm_show"), value_type=bool)}],
+             condition=IfCondition(LaunchConfiguration("arm"))),
     ])

@@ -30,7 +30,7 @@ def _set(parent, tag, value):
 
 
 def robot_sdf(mu=None, scan_sd=None, gyro_sd=None, gyro_bias=None, odom_source=0,
-              ground_truth=True, src=None):
+              ground_truth=True, src=None, tray=False):
     """조건을 반영한 burger SDF 문자열. None이면 원본 값 그대로."""
     src = src or _share("turtlebot3_gazebo") / "models/turtlebot3_burger/model.sdf"
     root = ET.parse(src).getroot()
@@ -54,6 +54,12 @@ def robot_sdf(mu=None, scan_sd=None, gyro_sd=None, gyro_bias=None, odom_source=0
     for plugin in model.findall("plugin"):
         if plugin.get("filename") == "libgazebo_ros_diff_drive.so":
             _set(plugin, "odometry_source", odom_source)
+    if tray:                                         # 물건을 싣는 쟁반. 보이기만 하고 무게와 충돌은 없다
+        base = next(k for k in model.iter("link") if k.get("name") == "base_link")
+        for v in [_part("tray", _cyl(0.1, 0.006), "0 0 0.237 0 0 0", "0.35 0.55 0.75", False)] + [
+                _part(f"post{i}", _cyl(0.004, 0.13), f"{x} {y} 0.17 0 0 0", "0.3 0.3 0.3", False)
+                for i, (x, y) in enumerate([(0.04, 0.065), (0.04, -0.065), (-0.085, 0.05), (-0.085, -0.05)])]:
+            base.append(ET.fromstring(v))
     if ground_truth:
         p = ET.SubElement(model, "plugin", name="ground_truth", filename="libgazebo_ros_p3d.so")
         ros = ET.SubElement(p, "ros")
@@ -110,3 +116,50 @@ def patch_sdf(name, sx=1.5, sy=1.0, mu=0.02, thick=ICE_THICK):
 <visual name="v"><geometry><box><size>{sx} {sy} {thick}</size></box></geometry>
 <material><ambient>0.2 0.5 0.9 1</ambient><diffuse>0.2 0.5 0.9 1</diffuse></material></visual>
 </link></model></sdf>"""
+
+
+def _part(name, shape, pose, color, solid=True):
+    g = f"<geometry>{shape}</geometry>"
+    return (f"<visual name='{name}_v'><pose>{pose}</pose>{g}<material><ambient>{color} 1</ambient>"
+            f"<diffuse>{color} 1</diffuse></material></visual>"
+            + (f"<collision name='{name}_c'><pose>{pose}</pose>{g}</collision>" if solid else ""))
+
+
+def _static(name, parts):
+    return (f"<sdf version='1.6'><model name='{name}'><static>1</static><link name='link'>"
+            + "".join(parts) + "</link></model></sdf>")
+
+
+def _cyl(r, h):
+    return f"<cylinder><radius>{r}</radius><length>{h}</length></cylinder>"
+
+
+def person_sdf(name):
+    """키 1.5 m 사람 모형. 원점은 두 발 사이, +x를 본다. 다리만 부딪히는 모양으로 만든다(LiDAR에 보이는 부분)."""
+    return _static(name, [
+        _part("leg_l", _cyl(0.05, 0.7), "0 0.11 0.35 0 0 0", "0.15 0.2 0.4"),
+        _part("leg_r", _cyl(0.05, 0.7), "0 -0.11 0.35 0 0 0", "0.15 0.2 0.4"),
+        _part("body", "<box><size>0.2 0.38 0.55</size></box>", "0 0 0.97 0 0 0", "0.85 0.45 0.3", False),
+        _part("head", "<sphere><radius>0.12</radius></sphere>", "0 0 1.38 0 0 0", "0.95 0.8 0.68", False)])
+
+
+def bed_sdf(name):
+    return _static(name, [_part("base", "<box><size>0.9 1.6 0.4</size></box>", "0 0 0.2 0 0 0", "0.75 0.8 0.9")])
+
+
+def counter_sdf(name, sx, sy, h):
+    """주방 작업대. 로봇의 LiDAR 높이(0.18 m)보다 높아 로봇이 볼 수 있다."""
+    return _static(name, [_part("top", f"<box><size>{sx} {sy} {h}</size></box>", f"0 0 {h / 2} 0 0 0", "0.55 0.42 0.3")])
+
+
+def item_sdf(name, item):
+    s = item["size"]
+    shape = _cyl(s[0], 2 * s[1]) if item["type"] == "cylinder" else f"<box><size>{2 * s[0]} {2 * s[1]} {2 * s[2]}</size></box>"
+    return _static(name, [_part("item", shape, "0 0 0 0 0 0", item["rgb"], False)])
+
+
+def arm_link_sdf(name, link, assets):
+    """팔의 마디 하나 (보이기만 한다). 모양은 내려받은 Panda 모델 파일을 쓴다."""
+    files = {"link5": ["link5_1.obj", "link5_2.obj"], "left_finger": ["finger_0.obj"], "right_finger": ["finger_0.obj"]}
+    return _static(name, [_part(f"m{i}", f"<mesh><uri>file://{assets}/{f}</uri></mesh>", "0 0 0 0 0 0", "0.92 0.92 0.92", False)
+                          for i, f in enumerate(files.get(link, [link + ".stl"]))])

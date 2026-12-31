@@ -9,7 +9,7 @@
   - 나머지: order.understand() 결과를 코드 규칙으로 실행/되묻기/거절로 바꿔 정답과 비교한다.
     step 정확도 = (동작, 장소) 목록이 정답과 완전히 같음
     판단 정확도 = 실행/되묻기/거절이 맞음 (실행은 step까지 맞아야 맞은 것으로 친다)
-결과: logs/experiments/e5_llm.json
+결과: logs/experiments/e5_llm.json (--out으로 바꿀 수 있다)
 """
 import argparse
 import csv
@@ -100,6 +100,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", nargs="*", default=["qwen3.5:4b", "qwen3.5:2b"])
     ap.add_argument("--csv", default=str(ROOT / "home_robot/data/commands_eval.csv"))
+    ap.add_argument("--out", default="e5_llm.json", help="logs/experiments 안의 파일 이름. 보고서에 쓴 기록을 덮어쓰지 않으려면 다르게 준다")
     a = ap.parse_args()
     rows = list(csv.DictReader(open(a.csv, encoding="utf-8-sig")))
     result = {"csv": a.csv, "prompt_version": order.PROMPT_VERSION, "models": {}}
@@ -113,7 +114,7 @@ def main():
         print(json.dumps(result["models"][m]["summary"], ensure_ascii=False, indent=1))
     d = ROOT / "logs" / "experiments"
     d.mkdir(parents=True, exist_ok=True)
-    (d / "e5_llm.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    (d / a.out).write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":

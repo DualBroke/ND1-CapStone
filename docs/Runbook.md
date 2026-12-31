@@ -61,6 +61,40 @@ ros2 run home_robot command_input --mic       # 키보드와 마이크 둘 다
 - `멈춰`, `그만해`, `정지`: Enter 없이도 듣고 바로 보냅니다. 말이 끝난 것을 확인하고 인식하느라 말이 끝난 뒤 0.7초쯤 걸리므로, 급하면 키보드나 비상정지를 씁니다.
 - 음성 인식은 PC 안에서만 하고 녹음은 저장하지 않습니다. 짧은 `재개`는 잘못 들을 때가 많으니 안 되면 키보드로 입력합니다.
 
+**생활 도움 기능**(깨우기·안내·배달): 터미널 1을 이렇게 켭니다. 배달은 처음 한 번 캡스톤 폴더에서 `bash tools/setup_arm.sh`(약 90 MB)를 실행해 둡니다.
+```bash
+ros2 launch home_robot sim.launch.py gui:=true assist:=true arm:=true    # assist: 침대와 사람 모형, arm: 주방 작업대의 로봇 팔
+```
+| 입력 | 기대 결과 |
+|---|---|
+| `1분 뒤에 깨워 줘` | 침실로 가서 말로 깨움. 사람이 일어서면(아래) 인사하고 일정을 말함. 안 일어나면 6번까지 점점 크게 깨움 |
+| `주방까지 안내해 줘` | 앞장서 가며 도는 곳과 앞의 물건을 말로 알림. 사람이 뒤처지면 멈춰서 기다림 |
+| `나 따라와` → `됐어` | 사람을 1 m쯤 뒤에서 따라다님. 사람이 가까이에 보여야 시작함 |
+| `주변에 뭐가 있어?` | 사람과 물건을 "한 시 방향 1.1미터"처럼 말함 |
+| `컵 가져다줘` → `받았어` | 작업대로 가서 팔이 컵을 쟁반에 싣고, 부른 자리로 가져옴. `약통`, `리모컨`도 됨. `침실로 약통 갖다줘`처럼 받을 곳을 말할 수도 있음 |
+| `오늘 일정 알려 줘` | `home_robot/config/schedule.yaml`의 일정을 말함 |
+
+사람 모형은 네 번째 터미널에서 움직입니다. 처음에는 침대에 누워 있습니다.
+```bash
+p() { ros2 topic pub --once /sim/person std_msgs/msg/String "data: '$1'"; }
+p stand             # 침대 옆에 일어섬 (lie: 다시 눕기)
+p "at -2.8 -0.5"    # 그 자리에 세움. 시작 자리의 로봇 뒤 0.8 m
+p follow            # 로봇을 따라 걷기 (wait: 그 자리에 멈춤)
+```
+목소리는 Windows의 한국어 음성으로 나옵니다. 소리를 끄려면 터미널 2를 `CAPSTONE_MUTE=1 ros2 launch home_robot app.launch.py`로 켭니다.
+
+**로봇개 Go2로 실행하기**(선택): 처음 한 번 캡스톤 폴더에서 `bash tools/setup_go2.sh`(약 200 MB, 빌드 2분 안팎)를 실행합니다. 그다음 터미널 1과 2만 이렇게 켭니다.
+```bash
+# 터미널 1. env.sh를 먼저 불러온다
+source ~/go2_ws/env.sh && source ~/capstone_ws/install/setup.bash && export ROS_DOMAIN_ID=30
+ros2 launch home_robot go2.launch.py gui:=true assist:=true
+# 터미널 2
+ros2 launch home_robot app.launch.py robot:=go2
+```
+- 시작 자리는 (-2.0, -2.0)입니다. 사람은 `p "at -2.9 -2.0"`으로 로봇 뒤에 세웁니다.
+- 이동, 멈추기, 안내, 깨우기, 따라가기, 주변 설명을 확인했습니다. 따라가기는 사람이 천천히 걸어야 합니다. 팔이 물건을 싣는 배달은 burger에서만 됩니다(`arm:=true` 없음).
+- 다리로 걸으면 몸이 늘 흔들리고 바퀴도 없어서 **미끄러짐 감지와 충격 감지를 껐습니다.** 근접, 막힘, 센서 끊김, "멈춰", 비상정지는 그대로 켜져 있습니다.
+
 **비상정지**(키보드 입력이 안 될 때): `ros2 topic pub --once /robot/estop std_msgs/msg/Empty`
 **끝내기**: 터미널 3 → 2 → 1 순서로 `Ctrl+C`.
 
@@ -70,6 +104,9 @@ ros2 run home_robot command_input --mic       # 키보드와 마이크 둘 다
 | 하려는 일 | 명령 | 결과 위치 |
 |---|---|---|
 | 시나리오 S1~S8 + 안전 점검 6종 | `bash tools/run_checks.sh` | 화면 요약, `logs/s1~s6/check.txt` |
+| 생활 도움 11가지(깨우기, 안내, 따라가기, 배달) | `bash tools/run_assist.sh` | 화면 요약, `logs/s11~s18/assist.txt` |
+| Go2 이동·멈춤·안내 4가지 | `bash tools/run_go2.sh` | 화면 요약, `logs/s21~s23/go2.txt` |
+| Go2 깨우기·따라가기·주변 설명 4가지 | `ROBOT=go2 JOBS=3 bash tools/run_assist.sh "w1 l1" "f1" "w3"` | 화면 요약, `logs/s31~s33/assist.txt` |
 | 시나리오 30개 평가 | `bash tools/run_eval.sh 106` | `logs/experiments/eval_106.json` |
 | 실험 E1~E4, E6, 도메인 랜덤화 | `bash tools/run_experiments.sh` | `logs/experiments/runs/` |
 | 실험 E5 (모델 비교) | `python3 tools/llm_eval.py` | `logs/experiments/e5_llm.json` |
@@ -95,7 +132,10 @@ ros2 run home_robot command_input --mic       # 키보드와 마이크 둘 다
 | 앞에 아무것도 없는데 `막힘`(STUCK) 정지, `Nav2 상태 6` 실패 | PC가 버거워 시뮬레이션이 느리게 감. 다른 터미널의 `gz stats`에서 Factor가 0.5보다 낮은지 확인 | 최신 코드로 바꾸고 터미널 1, 2를 다시 켬. `gui:=true rviz:=true`를 빼고 실행 |
 | `재개`라고 했는데 움직이지 않음 | `재개`는 정지만 풀고 하던 일은 이어서 하지 않음 | 명령을 다시 입력 |
 | `SENSOR_MISSING`, `ODOM_DROPOUT` 정지 | PC가 버거워 센서 메시지가 밀림 | 다른 프로그램이나 다른 세션을 끄고 `재개` |
+| 로봇이 이따금 1~3초 멈칫하고 안전 점검이 번갈아 실패함 | Windows 시계가 표준 시각과 1초 넘게 달라, 우분투의 시각 맞추기(인터넷 기준)와 WSL의 시각 맞추기(Windows 기준)가 서로 시계를 당김. `python3 tools/clock_check.py`로 확인 | `sudo systemctl disable --now systemd-timesyncd`로 WSL이 Windows 시각만 따르게 하고, Windows PowerShell에서 `wsl --shutdown` 뒤 WSL을 다시 켬. 되돌리기는 `sudo systemctl enable --now systemd-timesyncd` |
 | `POSE_UNSURE` 실패 | LiDAR로 본 벽이 지도와 달라 위치를 믿을 수 없음 | 시뮬레이션을 다시 켜서 위치를 처음으로 맞춤. 지도나 월드를 바꿨다면 `tools/sdf_to_map.py`로 지도를 다시 만듦 |
+| `거부: 주방 작업대의 로봇 팔이 켜져 있지 않아` | `arm:=true` 없이 켰거나 팔 준비를 하지 않음 | `bash tools/setup_arm.sh`를 한 번 실행하고, 터미널 1을 `arm:=true`로 다시 켬 |
+| `안내할 사람이 보이지 않는다` | 로봇 가까이에 사람 모형이 없음 | `assist:=true`로 켰는지 확인하고 사람을 로봇 옆에 세움(3장) |
 | 다른 사람의 로봇이 같이 움직임 | 같은 네트워크에서 도메인 번호가 겹침 | 모든 터미널에서 `ROS_DOMAIN_ID`를 다른 번호로 |
 
 ## 6. 설정 바꾸기
@@ -104,5 +144,6 @@ ros2 run home_robot command_input --mic       # 키보드와 마이크 둘 다
 | 장소, 순찰 경로, 금지 구역 | `home_robot/config/places.yaml` | `python3 tools/check_places.py` |
 | 안전 임계값 (값마다 근거를 적어 둠) | `home_robot/config/safety.yaml` | `bash tools/run_checks.sh safety1 safety2 hazard` |
 | 위치 추정(AMCL), Nav2 | `home_robot/config/nav2_burger.yaml` | `python tools/amcl_replay.py`(기록이 있을 때), `bash tools/run_checks.sh move patrol block` |
+| 일정 | `home_robot/config/schedule_my.yaml` (schedule.yaml을 복사. Git에 올라가지 않음) | `오늘 일정 알려 줘` |
 | 위급어 | `home_robot/config/stop_words.txt` | `python3 tools/llm_eval.py` |
 | LLM 모델 | 환경 변수 `CAPSTONE_MODEL=qwen3.5:2b` | `python3 tools/offline_check.py` |

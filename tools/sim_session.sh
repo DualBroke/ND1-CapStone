@@ -25,6 +25,7 @@ export GAZEBO_MASTER_URI="http://127.0.0.1:$GZ_PORT"
 export HOME_ROBOT_SIM_CACHE="$HOME/.cache/home_robot_sim/s$SESSION"
 export CAPSTONE_LOG_DIR="$LOGS"
 export PYTHONUNBUFFERED=1
+export CAPSTONE_MUTE=${CAPSTONE_MUTE:-1}      # 자동 시험은 스피커로 소리를 내지 않는다
 mkdir -p "$LOGS"
 SIM=""; APP=""
 
@@ -48,7 +49,7 @@ sim_start() {
   if (exec 3<>/dev/tcp/127.0.0.1/$GZ_PORT) 2>/dev/null; then
     echo "포트 $GZ_PORT 에 이미 Gazebo가 켜져 있다. 그것을 끄거나 SESSION을 다르게 준다."; return 1
   fi
-  setsid ros2 launch home_robot sim.launch.py "$@" > "$LOGS/sim_launch.log" 2>&1 &
+  setsid ros2 launch home_robot "${SIM_LAUNCH:-sim.launch.py}" "$@" > "$LOGS/sim_launch.log" 2>&1 &
   SIM=$!
   for i in $(seq 1 120); do
     if grep -q "Managed nodes are active" "$LOGS/sim_launch.log" 2>/dev/null && \
