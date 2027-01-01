@@ -43,7 +43,7 @@ h2 { font-size: 16px; font-weight: 600; color: var(--ink2); margin: 0 0 10px; }
   line-height: 1.35; text-align: center; transition: opacity .4s; text-wrap: balance; }
 #alarm { position: absolute; top: 0; left: 0; right: 0; padding: 10px 20px; background: #b3231f; font-size: 21px; font-weight: 700; display: flex; gap: 22px; align-items: baseline; flex-wrap: wrap; }
 #alarm span { font-size: 15px; font-weight: 600; }
-#legend { position: absolute; right: 12px; top: 12px; background: rgba(8,12,16,.78); border-radius: 10px; padding: 9px 14px; font-size: 15px; display: grid; gap: 4px; }
+#legend { position: absolute; right: 12px; top: 12px; background: rgba(8,12,16,.78); border-radius: 10px; padding: 9px 14px; font-size: 15px; display: grid; grid-template-columns: auto auto; gap: 4px 18px; }
 #legend b { display: inline-block; width: 18px; text-align: center; margin-right: 6px; }
 #alarm:not([hidden]) ~ #legend { top: 62px; }
 .way { margin-bottom: 12px; }
@@ -61,13 +61,17 @@ h2 { font-size: 16px; font-weight: 600; color: var(--ink2); margin: 0 0 10px; }
 #rooms .hot .t { color: var(--critical); }
 #cam { width: 100%; border-radius: 8px; display: block; aspect-ratio: 16/9; object-fit: cover; background: #000; }
 #real { width: 100%; height: 40px; flex: 1 1 40px; min-height: 0; display: block; } #realtext { flex: none; margin-top: 4px; font-size: 13.5px; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 8px; font-size: 15px; flex: none; }
+.key span { display: inline-flex; align-items: center; gap: 8px; }
+.key .band { width: 30px; height: 9px; border-radius: 5px; background: var(--robot); opacity: .6; }
+.key .dot { width: 12px; height: 12px; border-radius: 50%; background: #fff; }
 #day { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
 #day li { display: grid; grid-template-columns: 52px 1fr; }
 #day .past { color: var(--ink2); text-decoration: line-through; }
 #day time { font-variant-numeric: tabular-nums; font-weight: 600; }
 [hidden] { display: none !important; }
 @media (max-width: 1100px) { body { grid-template: auto 62vh auto / 1fr 1fr; } html, body { height: auto; } #stage { grid-column: 1 / -1; grid-row: 2; } .grow { min-height: 240px; } }
-@media (max-height: 800px) { body { font-size: 14px; } #camcard, .card { padding: 11px 14px; } #say { font-size: 21px; } }
+@media (max-height: 800px) { body { font-size: 14px; } #camcard, .card { padding: 11px 14px; } #say { font-size: 21px; } #legend { font-size: 13px; } .way { margin-bottom: 8px; } .way .sub { font-size: 12px; } .key { font-size: 13px; margin-bottom: 4px; } #realtext { font-size: 12px; margin-top: 2px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -94,7 +98,7 @@ h2 { font-size: 16px; font-weight: 600; color: var(--ink2); margin: 0 0 10px; }
   <section class="card" id="camcard" hidden><h2>로봇이 보는 화면</h2><img id="cam" alt="로봇 머리의 카메라 화면"></section>
   <section class="card"><h2 id="mindtitle">예행연습: 머릿속으로 먼저 해 보기</h2><div id="mind"><p class="sub">움직이기 전에 방법마다 수백 번씩 머릿속으로 해 보고 가장 잘되는 것을 고릅니다.</p></div></section>
   <section class="card"><h2>방 온도</h2><div id="rooms"></div></section>
-  <section class="card grow" id="realcard"><h2>예상한 시간과 실제로 걸린 시간</h2><canvas id="real"></canvas><div class="sub" id="realtext"></div></section>
+  <section class="card grow" id="realcard"><h2>예상한 시간과 실제로 걸린 시간</h2><div class="key"><span><i class="band"></i>예상한 범위</span><span><i class="dot"></i>실제로 걸린 시간</span></div><canvas id="real"></canvas><div class="sub" id="realtext"></div></section>
 </div>
 
 <script>
@@ -247,9 +251,9 @@ function real(rows) {
   const tick = most > 120 ? 60 : most > 50 ? 20 : 10; for (let v = 0; v < most; v += tick) { g.strokeStyle = C.line; g.lineWidth = 1; g.beginPath(); g.moveTo(x(v), 0); g.lineTo(x(v), h - 16); g.stroke(); g.fillText(v + (v ? "" : "초"), x(v), h - 3); }
   rows.forEach((r, i) => { const y = 8 + i * row; g.strokeStyle = C.robot; g.lineCap = "round"; g.lineWidth = 7; g.globalAlpha = .45; g.beginPath(); g.moveTo(x(r.lo), y); g.lineTo(x(r.hi), y); g.stroke(); g.globalAlpha = 1;
     g.fillStyle = "#fff"; g.strokeStyle = C.surface; g.lineWidth = 2; g.beginPath(); g.arc(x(r.real), y, 5, 0, 7); g.fill(); g.stroke(); });
-  const inn = rows.filter(r => r.real >= r.lo && r.real <= r.hi).length; $("realtext").textContent = `파란 띠: 예상 범위, 흰 점: 실제. 최근 ${rows.length}번 중 ${inn}번이 범위 안`;
+  const inn = rows.filter(r => r.real >= r.lo && r.real <= r.hi).length; $("realtext").textContent = `최근 ${rows.length}번 중 ${inn}번이 예상 범위 안`;
 }
-$("legend").innerHTML = `<div><b><i style="display:inline-block;width:18px;border-top:4px dashed ${C.robot};vertical-align:middle"></i></b>고른 길</div><div><b><i style="display:inline-block;width:18px;border-top:2px solid #8cc4ff;vertical-align:middle"></i></b>상상 속에서 성공</div><div><b style="color:#ff8f52">✕</b>상상 속에서 부딪힘</div><div><b style="color:${C.warning}">●</b>LiDAR에 안 보이는 물건</div>`;
+$("legend").innerHTML = `<div><b><i style="display:inline-block;width:18px;border-top:4px dashed ${C.robot};vertical-align:middle"></i></b>고른 길</div><div><b><i style="display:inline-block;width:18px;border-top:2px solid #8cc4ff;vertical-align:middle"></i></b>상상 속에서 성공</div><div><b style="color:#ff8f52">✕</b>상상 속에서 부딪힘</div><div><b style="color:${C.warning}">●</b>LiDAR에 안 보이는 물건</div><div><b><i style="display:inline-block;width:18px;border-top:3px solid rgba(51,140,237,.6);vertical-align:middle"></i></b>지나온 길</div><div><b style="color:#fff;letter-spacing:1px">···</b>LiDAR가 본 벽과 물건</div>`;
 
 async function poll() {
   try { const r = await fetch("/live"); D = await r.json(); cards(); } catch (e) { $("safe").textContent = "연결이 끊겼습니다"; }
