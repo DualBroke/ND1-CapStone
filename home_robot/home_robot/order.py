@@ -9,7 +9,7 @@ from datetime import timedelta
 from typing import Literal
 
 import ollama
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from . import fetch, skills, when
 from . import agent
@@ -145,9 +145,12 @@ def understand(text):
     t0 = time.time()
     r = ollama.chat(MODEL, [{"role": "system", "content": PROMPT},
                             {"role": "user", "content": text}],
-                    think=False, options=OPT, format=Order.model_json_schema())
+                    think=False, options={**OPT, "num_predict": 400}, format=Order.model_json_schema())
     agent.timed("명령 이해", text, time.time() - t0, r)
-    steps = Order.model_validate_json(r.message.content).steps
+    try:
+        steps = Order.model_validate_json(r.message.content).steps
+    except ValidationError:                             # 같은 동작을 끝없이 되풀이하다 400토큰에서 잘렸다(보통 60토큰 안팎). 아래에서 되묻는다
+        steps = []
     order = {"schema_version": "1.0", "intent": "home",
              "steps": [], "missing": [], "question": "",
              "feasible": True, "reason": ""}
