@@ -3,7 +3,7 @@
   ros2 run home_robot command_input
   ros2 run home_robot command_input --mic     # 키보드와 마이크 둘 다 (먼저 bash tools/setup_voice.sh)
   "끝"을 입력하면 끝난다. "멈춰"는 바로 정지, "재개"는 정지를 푼다.
-마이크: 정지하는 말은 언제나 듣고 바로 보낸다. 다른 명령은 그냥 Enter를 누른 뒤 LISTEN초 안에 시작한 한 마디만 보낸다.
+마이크: 정지하는 말은 언제나 듣고 바로 보낸다. 다른 명령은 Enter를 누른 뒤 LISTEN초 안에 시작한 한 마디만 보낸다.
 옆 사람의 말이나 TV 소리에 로봇이 움직이지 않게 하기 위해서다.
 잘못 들은 말은 아는 명령과 소리로 비교해 고친다(hear.py). 애매하면 보내기 전에 묻는다: 맞으면 Enter, 아니면 다시 말한다.
 로봇이 묻거나 깨운 뒤에는 Enter 없이도 대답을 듣는다. 로봇이 스피커로 낸 말은 명령으로 듣지 않는다.
@@ -53,7 +53,7 @@ class CommandInput(Node):
         print("마이크를 준비하는 중...")
         self.voice = Voice(self.on_voice)
         if self.voice.start():
-            print("마이크 준비됨. 그냥 Enter를 누르고 말하세요. \"멈춰\"는 Enter 없이도 듣습니다.")
+            print("마이크 준비됨. Enter를 누르고 말하세요. \"멈춰\"는 Enter 없이도 듣습니다.")
         else:
             print(f"[마이크] {self.voice.error}\n키보드로는 계속 쓸 수 있습니다.")
             self.voice = None
