@@ -2,6 +2,7 @@
 
   parse("내일 아침 7시 반에 깨워 줘") -> datetime    못 찾으면 None
   asks_now("지금 몇 시야?") -> True                 "약속이 몇 시야?"처럼 다른 것의 시각을 물으면 False
+  off_to_bed("이제 잘게") -> True                   "잘 잤어", "11시에 잘 거야"처럼 지금 자겠다는 말이 아니면 False
 오전·오후를 말하지 않으면 지금부터 가장 가까운 그 시각으로 본다. 그래서 로봇은 정한 시각을 늘 말로 되풀이한다.
 """
 import re
@@ -35,6 +36,21 @@ def asks_now(text):
     return bool(_NOW.fullmatch(re.sub(r"[^0-9a-z가-힣]", "", text.lower())))
 
 
+# 지금 자겠다는 말. '잘'은 "잘 했어"처럼도 쓰므로 자겠다는 말끝까지 본다. 앞 글자는 "남자려고" 같은 낱말을 거르려고 본다
+_BED = re.compile(r"(?<![가-힣])(이제|나|난|전|저|그만|먼저|낮잠|잠|한숨|푹|좀|더|만|간|분|초)?(잘(게|래|란다|려고)(?! ?(썰|잘라|다져|부숴))|잘 ?(거|꺼)(야|예요|에요|니까|니|라|라서|고|임|다|든)?(?![가-힣])|잘 ?(건데|껀데|예정|생각이|시간이|테니)"
+                  r"|자러 ?(가(?!면)|갈|간|들어)|자려고|자려는데|자야(겠|지|해|돼|될|할)|잔다|자겠(어|다|습)|잠들(게|거|래|려)|잠자리에 ?들|취침)"
+                  r"|눈 ?(좀 )?붙(일|여야|이려)|^[^가-힣]*잘 ?자(요|라)?[^가-힣]*$|굿 ?나잇")
+_NOT_BED = re.compile(r"(안|못|아직|언제|누가|너는?|너도) ?(잘|자)|자려고 했|잘 ?거 아니|잠이 ?안|(아기|애기|애가|엄마|아빠|동생|누나|언니|형|할머니|할아버지|친구|강아지|고양이)(가|는|이|도|은|랑)? ?\S* ?(잘|자|잔)"
+                      r"|(이따가?|나중에|내일(은|부터|도)?|모레|주말에) ?(일찍 |늦게 |푹 )?(잘|자|낮잠)"
+                      r"|시(?!간)( ?반| ?\S+ ?분)?(쯤)?(에|엔|에는|부터|쯤)? ?(는 )?(잘|자)")      # "11시에 잘 거야"는 지금이 아니다
+
+
+def off_to_bed(text):
+    """지금 자겠다고 하는 말인가"""
+    asked = text.strip().endswith("?") and not re.search("깨워|줘|줄래", text)          # "언제 잘 거야?"
+    return bool(_BED.search(text)) and not _NOT_BED.search(text) and not asked
+
+
 def now_spoken(t=None):
     """'지금은 1월 1일 금요일, 오후 3시 42분이에요.' 낮과 밤을 헷갈리지 않게 새벽, 저녁, 밤까지 나눠 말한다"""
     t = t or datetime.now()
@@ -52,6 +68,18 @@ def number(s):
     return (SINO.get(tens, 1) * 10 if "십" in s else 0) + SINO.get(ones, 0)
 
 
+def every(text):
+    """되풀이할 요일: '매일' -> 월화수목금토일, '평일' -> 월화수목금. 한 번이면 ''"""
+    if re.search(r"매일|날마다|아침마다|저녁마다|밤마다|항상", text):
+        return "월화수목금토일"
+    if re.search(r"평일(마다|에는?)?", text):
+        return "월화수목금"
+    if re.search(r"주말(마다|에는?)", text):
+        return "토일"
+    named = "".join(re.findall(r"([월화수목금토일][월화수목금토일 ,·]*)요일", text)) if re.search("요일 ?마다|매주", text) else ""
+    return "".join(d for d in "월화수목금토일" if d in named)
+
+
 def duration(text):
     """'한 시간 30분', '10분', '30초' -> 초. 없으면 0"""
     total = 0
@@ -65,6 +93,9 @@ def parse(text, now=None):
     now = now or datetime.now()
     if re.search(r"(뒤|후|이따|있다가|만 ?(더 )?(잘|자고|눈))", text) and not re.search(r"오후\s*" + _H + r"\s*시(?!간)", text):
         if sec := duration(text):
+            return now + timedelta(seconds=sec)
+    if m := re.search(r"(\S+ ?시간 ?)?\S+ ?(시간|분|초)( ?반)?( ?정도| ?쯤| ?동안)?(만)? ?(낮잠 ?)?(더 |좀 )*(잘|자|눈|누)", text):      # "한 시간 반 정도 잘게"
+        if (sec := duration(m[0])) and not re.search(_H + r"\s*시(?!간)", text):
             return now + timedelta(seconds=sec)
     days = 2 if "모레" in text else 1 if "내일" in text else 0 if "오늘" in text else None
     if "정오" in text or "자정" in text:

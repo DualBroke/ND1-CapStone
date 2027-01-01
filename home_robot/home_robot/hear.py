@@ -6,12 +6,12 @@
 노트북 마이크로 멀리서 말하면 인식 결과가 엉뚱해, 그대로 보내면 로봇이 다른 일을 할 수 있다.
 시각이나 순서처럼 정해 둘 수 없는 말은 아는 낱말(장소, 물건, 동작)이 들어 있으면 그대로 보내 LLM에 맡긴다.
 """
-import yaml
 
+from . import care
 from .arm_items import KO
-from .paths import config_dir
+from .paths import load_places
 from .stopwords import is_resume, is_stop
-from .when import asks_now
+from .when import asks_now, off_to_bed
 
 CHO, JUNG = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ", "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
 JONG = "-ㄱㄱㄱㄴㄴㄴㄷㄹㄱㅁㄹㄹㄹㅂㄹㅁㅂㅂㄷㄷㅇㄷㄷㄱㄷㅂㄷ"        # 받침은 소리 나는 대로 (ㅅ, ㅈ, ㅊ -> ㄷ)
@@ -52,7 +52,7 @@ def ro(word):
 
 def commands():
     """[(뜻, 문장, 소리), ...]"""
-    places = yaml.safe_load((config_dir() / "places.yaml").read_text(encoding="utf-8"))["places"]
+    places = load_places()["places"]
     out = []
     for key, p in places.items():
         for w in p["ko"]:
@@ -63,7 +63,8 @@ def commands():
     for key, w in KO.items():
         out += [(f"fetch {key}", f"{w} 가져다줘"), (f"fetch {key}", f"{w} 갖다줘"), (f"item {key}", w)]
     out += [(s, s) for s in ("집 한 바퀴 돌아 줘", "나 따라와", "됐어", "받았어", "일어났어", "주변에 뭐가 있어?", "지금 어디야?",
-                             "오늘 일정 알려 줘", "재개", "충전하러 가", "지금 몇 시야?", "오늘 며칠이야?")]
+                             "오늘 일정 알려 줘", "재개", "충전하러 가", "이제 잘게", "나 잘 거야", "지금 몇 시야?", "오늘 며칠이야?",
+                             "도와줘", "불이야", "약 먹었어", "나 약 먹었나?", "알람 몇 시야?", "물 좀 줘", "목말라", "화장실 가고 싶어")]
     return [(k, s, sounds(s)) for k, s in out]
 
 
@@ -72,7 +73,7 @@ _known = []
 
 def understand(text):
     """음성 인식 결과 -> ("send"|"ask"|"again", 문장)"""
-    if is_stop(text) or is_resume(text) or asks_now(text):
+    if is_stop(text) or is_resume(text) or asks_now(text) or off_to_bed(text) or care.shout(text) or any(p.match(text) for p in (care.ASK_TOOK, care.NOT_TOOK, care.TOOK, care.ASK_ALARM)):
         return "send", text
     if not _known:
         _known.extend(commands())

@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "home_robot"))
-os.environ["CAPSTONE_LOG_DIR"], os.environ["ROBOT"] = "/tmp/capstone_offline_logs", "human"
+os.environ["CAPSTONE_LOG_DIR"], os.environ["ROBOT"] = "/tmp/capstone_offline_logs/human", "human"
 from home_robot import assist, fetch, fire, fire_model as fm, order, overhead, planner, rehearse, skills      # noqa: E402
 from home_robot.fake_robot import FakeRobot      # noqa: E402
 
@@ -176,7 +176,8 @@ bot = FakeRobot(hand=True, person=lambda t: (1.4, 2.5) if t > 6 else None, repli
 bot.temp = dict.fromkeys(fm.ROOMS, 22.4)
 skills.bind(bot)
 old = assist.events
-assist.events = lambda d: [("23:59", "저녁 약 먹기")]
+(assist.log_dir() / "care.json").unlink(missing_ok=True)
+assist.events = lambda d: [("", "저녁 약 먹기")]
 out = quiet(planner.execute, "[알람]", planner.wake_order(datetime.now()))
 assist.events = old
 check("깨운 뒤 일정과 집 온도를 말함", any("22도" in t[2] and "일정이 1개" in t[2] for t in bot.told), bot.told)

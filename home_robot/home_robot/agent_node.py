@@ -14,6 +14,7 @@ import json
 import math
 import os
 import queue
+import re
 import threading
 import time
 
@@ -34,7 +35,7 @@ from sensor_msgs.msg import LaserScan, PointCloud2
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener
 
-from . import agent, assist, fire, order, planner, rehearse, skills, when
+from . import agent, assist, care, fire, order, planner, rehearse, skills, when
 from . import fire_model as fm
 from .demo_time import datetime
 from .human_model import HEAD
@@ -619,6 +620,14 @@ class RosRobot:
         if wait:
             time.sleep(seconds(text) / (4 if self.node.mute else 1))
 
+    def enough(self):
+        """대답을 다 들었다. 이 뒤의 말은 새로 시키는 말이다"""
+        self.node.answers = None
+
+    def later(self, text):
+        """하는 일을 마친 뒤에 할 부탁"""
+        self.node.put_off(text)
+
     def hear(self):
         """그동안 들어온 대답 하나. 없으면 None"""
         try:
@@ -759,6 +768,7 @@ class AgentNode(Node):
         self.answers = None              # 되묻는 중이면 Queue
         self.busy = threading.Lock()
         self.can_interrupt, self.interrupt, self.next = False, threading.Event(), None   # 따라다니는 중에 온 새 명령
+        self.waiting = []                # 지금 하는 일을 마친 뒤에 할 부탁들
         self.mute = os.environ.get("CAPSTONE_MUTE") == "1"
         self.tf = Buffer()
         self.tf_listener = TransformListener(self.tf, self)
@@ -781,6 +791,7 @@ class AgentNode(Node):
         # 사람형 로봇: 머리 센서, 방 온도, 열화상, 소화기, 머릿속(상황판)
         self.brain, self.hazards, self.temps, self.heat, self.person = {}, [], {}, None, None
         self.person_left = self.person_sure = False      # 마지막으로 본 자리에 가 보니 없다, 키까지 확인했다
+        self.calling = False             # 도와 달라는 말을 듣고 하던 일을 멈추는 중
         self.watch, self.urgent, self.alarm_until, self.reminded = fm.Watch(), False, 0.0, set()
         self.pub_brain = self.create_publisher(String, "/robot/brain", latched)
         self.pub_spray = self.create_publisher(String, "/robot/spray", 10)
@@ -867,11 +878,36 @@ class AgentNode(Node):
         self.busy.acquire()
         self.urgent = False
         self.next = None
+        self.waiting.clear()
         self.run(f"[화재] {'불이 났다는 말' if room == 'none' else skills.ko(room) + ' 경보'}", planner.fire_order(room))
         self.alarm_until = self.robot.now() + 60
 
+    def help(self, text):
+        """하던 일이 멈추기를 기다렸다가 도우러 간다"""
+        self.interrupt.set()
+        self.busy.acquire()
+        self.urgent = self.calling = False
+        self.next = None
+        self.run("[도움] " + text, planner.help_order(text))
+
+    def put_off(self, text):
+        """바쁠 때 들은 부탁을 적어 둔다. 시키는 말이 아니면 넘긴다"""
+        if self.waiting and re.search("취소|안 ?해도|하지 ?마|됐어", text):
+            self.waiting.clear()
+            self.robot.tell("네, 나중에 하기로 한 일은 지웠어요.")
+        elif not care.request(text):
+            self.report(f"(일하는 중에 들은 말이라 넘겼어요: {text})")
+        elif len(self.waiting) >= 3:
+            self.robot.tell("부탁하신 일이 밀려 있어요. 조금 뒤에 다시 말해 주세요.")
+        else:
+            self.waiting.append(text)
+            self.robot.tell("네, 지금 하는 일을 마치고 할게요.")
+
     def on_safety(self, msg):
         self.safety = json.loads(msg.data)
+        if self.waiting and self.safety["level"] in ("STOP", "FAULT") and self.safety.get("latched"):
+            self.report(f"(멈췄으니 나중에 하기로 한 일 {len(self.waiting)}개도 지웠어요)")
+            self.waiting.clear()
 
     def report(self, text):
         self.get_logger().info(text)
@@ -896,6 +932,13 @@ class AgentNode(Node):
             self.robot.tell("불이 났다고요? 바로 확인할게요.", volume=100)
             threading.Thread(target=self.fire, args=(order.quick_room(text),), daemon=True).start()
             return
+        if care.is_help(text) and not self.calling and not (self.robot.job.startswith("[도움]") and self.busy.locked()):
+            if self.urgent or self.robot.job.startswith("[화재]") and self.busy.locked():
+                self.robot.notice(f"[모의] 보호자 알림: 불이 난 중에 \"{text}\"라고 말씀하셨어요 (실제로 연락하지 않음)")
+                return
+            self.calling = self.urgent = True        # 넘어졌거나 아프다: 하던 일을 멈추고 간다
+            threading.Thread(target=self.help, args=(text,), daemon=True).start()
+            return
         if when.asks_now(text):          # 시각은 하던 일을 멈추지 않고, 안전 정지 중에도, LLM 없이 바로 알려 준다
             said = when.now_spoken()
             agent.log("time", text=text, said=said)
@@ -903,6 +946,10 @@ class AgentNode(Node):
                 self.report("말> " + said)                           # 대피 안내가 밀리지 않게 화면에만 적는다
             else:
                 self.robot.tell(said, ask=self.answers is not None)  # 묻던 중이면 이어서 대답을 듣는다
+            return
+        if self.answers is None and (said := care.reply(text)):      # 약을 먹었는지, 알람이 몇 시인지: 기록만 보고 바로 대답한다
+            agent.log("reply", text=text, said=said)
+            self.robot.tell(said)
             return
         if self.answers is not None:     # 되묻기에 대한 답
             self.answers.put(text)
@@ -912,7 +959,7 @@ class AgentNode(Node):
             self.interrupt.set()
             return
         if not self.busy.acquire(blocking=False):
-            self.report("지금 다른 일을 하고 있어요. 끝난 뒤에 다시 말해 주세요. (멈추려면 '멈춰')")
+            self.put_off(text)
             return
         threading.Thread(target=self.run, args=(text,), daemon=True).start()
 
@@ -920,12 +967,21 @@ class AgentNode(Node):
         """알람 시각이 다가오면 깨우러 간다. 다른 일을 하는 중이면 끝날 때까지 다음 초에 다시 본다.
         알람이 있는지는 busy를 잡지 않고 본다. 잡고 보면 그 순간 온 명령을 '다른 일을 하고 있다'며 버린다.
         PC가 잠깐 멈췄다 풀리면 밀린 확인과 명령이 함께 실행되어, 그때 온 명령 33개 중 25개를 버렸다(2026-12-31 시험)."""
-        if self.busy.locked() or self.pose_missing() or not assist.ready_alarms() or not self.busy.acquire(blocking=False):
+        if self.busy.locked() or self.pose_missing():
+            return
+        if not assist.ready_alarms():
+            if self.waiting and self.busy.acquire(blocking=False):      # 바쁠 때 부탁한 일을 이제 한다
+                threading.Thread(target=self.run, args=(self.waiting.pop(0),), daemon=True).start()
+            return
+        if not self.busy.acquire(blocking=False):
             return
         if t := assist.due():
             threading.Thread(target=self.run, args=(f"[알람] {t:%H:%M}에 깨우기", planner.wake_order(t)), daemon=True).start()
         else:
             self.busy.release()
+        if assist.missed:
+            self.robot.tell(f"{', '.join(when.spoken(t) for t in assist.missed)} 알람에 깨워 드리지 못했어요. 제가 꺼져 있었거나 다른 일을 하고 있었어요. 죄송해요.", volume=90)
+            assist.missed.clear()
 
     def check_reminders(self):
         """일정이 다가오면 말로 알려 준다 (house.yaml의 remind분 전)"""
@@ -938,6 +994,19 @@ class AgentNode(Node):
             if 0 < left <= ahead and (now.date(), t, what) not in self.reminded:
                 self.reminded.add((now.date(), t, what))
                 self.robot.tell(f"{left}분 뒤에 {what} 일정이 있어요.")
+            if -30 < left <= 0 and re.search("약(?!속)", what) and (now.date(), t, "지금") not in self.reminded and not self.pose_missing():
+                self.take_time(what, (now.date(), t, "지금"))
+
+    def take_time(self, what, key):
+        """약 시간이 됐다. 손이 있는 로봇은 사람에게 가서 가져다줄지 묻는다. 바쁘면 20초 뒤에 다시 본다"""
+        if care.dose():
+            self.reminded.add(key)
+        elif not (self.arm or {}).get("hand"):
+            self.reminded.add(key)
+            self.robot.tell(assist.time_for(what) + (" 약 가져다줘라고 말하면 가져다드릴게요." if self.arm else ""))
+        elif not self.safety.get("latched") and self.busy.acquire(blocking=False):
+            self.reminded.add(key)
+            threading.Thread(target=self.run, args=(f"[일정] {what}", planner.medicine_order()), daemon=True).start()
 
     def pose_missing(self):
         return self.amcl is None
@@ -956,7 +1025,7 @@ class AgentNode(Node):
                 self.report(f"명령: {text}")
                 self.report("로봇> " + planner.work(text))
         except Exception as e:           # LLM 연결 실패 등
-            self.report(f"로봇> 오류: {type(e).__name__}: {e}")
+            self.report(f"로봇> 문제가 생겨서 하지 못했어요. 다시 말해 주세요. ({type(e).__name__}: {str(e).replace('(', '[').replace(')', ']')})")
             agent.log("error", text=text, error=repr(e))
         finally:
             self.answers = None

@@ -53,7 +53,7 @@ class CommandInput(Node):
         print("마이크를 준비하는 중...")
         self.voice = Voice(self.on_voice)
         if self.voice.start():
-            print("마이크 준비됨. Enter를 누르고 말하세요. \"멈춰\"는 Enter 없이도 들어요.")
+            print("마이크 준비됨. Enter를 누르고 말하세요. \"멈춰\", \"불이야\", \"도와줘\"는 Enter 없이도 들어요.")
         else:
             print(f"[마이크] {self.voice.error}\n키보드로는 계속 쓸 수 있어요.")
             self.voice = None
@@ -73,7 +73,7 @@ class CommandInput(Node):
     def on_voice(self, text, began):
         if self.echo(text, began):
             return
-        if is_stop(text):
+        if is_stop(text) or len(text) <= 20 and care.shout(text):      # "불이야", "살려 줘"도 Enter를 기다리지 않는다
             return self.send(text, text)
         if not (self.asked and self.asked - 0.5 <= began <= self.asked + LISTEN):
             return self.show(f"[들은 말] {text}  (보내지 않음: Enter를 누르고 말하세요)")

@@ -31,12 +31,13 @@ from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
 from nav2_msgs.msg import SpeedLimit
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
-from rcl_interfaces.msg import SetParametersResult
+from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue, SetParametersResult
+from rcl_interfaces.srv import GetParameters, SetParameters
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import Imu, LaserScan
 from std_msgs.msg import Empty, Float64MultiArray, String
 
-from . import things
+from . import skills, things
 from .kalman import SlipDetector
 from .stopwords import is_resume, is_stop
 
@@ -49,7 +50,7 @@ PARAMS = {
     "use_dropout": True,
     # 근접 (전방 ±front_deg, LiDAR 중심 기준 거리)
     "front_deg": 30.0, "caution_dist": 0.5, "stop_dist": 0.3, "clear_dist": 0.5,
-    "clear_time": 2.0, "obstacle_hold": 10.0, "slow_percent": 50.0, "forward_min": 0.01,
+    "clear_time": 2.0, "obstacle_hold": 10.0, "slow_percent": 50.0, "wet_percent": 40.0, "forward_min": 0.01,
     # 막힘 (엔코더 오도메트리)
     "stuck_speed": 0.05, "stuck_time": 3.0, "stuck_move": 0.03,
     # 미끄러짐 (칼만 필터, 설계안 4.4 (4))
@@ -62,6 +63,7 @@ PARAMS = {
     "scan_timeout": 0.5, "imu_timeout": 0.1, "odom_timeout": 0.5, "invalid_ratio": 0.5,
     "missing_wall": 10.0,
 }
+SPEEDS = ["max_velocity", "min_velocity", "max_accel", "max_decel"]
 SLIP_KEYS = ["gyro_sd", "odom_w_sd", "kf_q", "bias_correct", "slip_n", "slip_stop_n", "slip_min_w"]
 
 
@@ -109,9 +111,13 @@ class SafetyGuard(Node):
         self.peak, self.peak_at = None, 0.0 # 그래프로 보낼 가장 큰 가속도와 마지막으로 보낸 시각
         self.stuck_since = None
         self.limit_on = False
+        self.wet, self.normal_speed = None, None            # 미끄러운 곳의 이름, Nav2에 원래 정해진 속도와 가속
+        self.ask_speed = self.create_client(GetParameters, "/velocity_smoother/get_parameters")
+        self.set_speed = self.create_client(SetParameters, "/velocity_smoother/set_parameters")
 
         self.create_timer(1.0 / self.p["zero_rate"], self.hold)
         self.create_timer(0.05, self.watch)
+        skills.load_places()
         things.known()                      # 가구 목록을 미리 읽는다. 잘못됐으면 멈춰야 할 때가 아니라 켤 때 알게 된다
         self.create_timer(1.0, self.publish_state)
         self.publish_state()
@@ -194,6 +200,25 @@ class SafetyGuard(Node):
     def on_pose(self, m):
         p, q = m.pose.pose.position, m.pose.pose.orientation
         self.pose = (p.x, p.y, math.atan2(2 * (q.w * q.z), 1 - 2 * q.z * q.z))
+
+        self.on_wet(skills.slippery_at(p.x, p.y, 0.45))      # 문턱을 넘기 전에 다 늦추도록 0.45 m 앞에서부터
+
+    def on_wet(self, place):
+        """젖은 바닥에 들어가면 속도와 가속을 줄이고, 나오면 되돌린다. 바퀴가 헛도는 것은 급하게 돌거나 출발할 때다.
+        /speed_limit은 앞으로 가는 속도만 줄이므로, 도는 속도까지 정하는 velocity_smoother의 값을 바꾼다."""
+        if place == self.wet or not self.set_speed.service_is_ready():
+            return
+        if self.normal_speed is None:                       # 처음 한 번: 원래 값을 물어 두고, 다음 위치가 올 때 줄인다
+            self.normal_speed = {}
+            self.ask_speed.call_async(GetParameters.Request(names=SPEEDS)).add_done_callback(
+                lambda f: self.normal_speed.update(zip(SPEEDS, (list(v.double_array_value) for v in f.result().values))))
+        if not self.normal_speed:
+            return
+        before, self.wet = self.wet, place
+        k = self.p["wet_percent"] / 100 if place else 1.0
+        self.set_speed.call_async(SetParameters.Request(parameters=[
+            Parameter(name=n, value=ParameterValue(type=ParameterType.PARAMETER_DOUBLE_ARRAY, double_array_value=[x * k for x in v])) for n, v in self.normal_speed.items()]))
+        self.event("NOTICE" if place else "RESUME", reason="SLIPPERY", what=skills.ko(place or before), resumed="" if place else "clear")
 
     def sensor_now(self):
         """가장 최근 센서 메시지의 시각 [초]. 시뮬레이션이 느려지면 같이 느려진다."""

@@ -39,6 +39,8 @@ def sentence(e, where):
     v = e.get("value")
     detail = f"({unit.format(v=v)})" if unit and isinstance(v, (int, float)) else ""
     kind, known = e.get("type"), e.get("what")            # known: 기억해 둔 가구(침대 등)
+    if e.get("reason") == "SLIPPERY":
+        return f"[{t}] {known} 바닥이 미끄러워 {'천천히 움직일게요' if kind == 'NOTICE' else '늦췄던 속도를 되돌렸어요'}."
     if known and kind in ("STOP", "CAUTION"):
         return f"[{t}] {where}에서 {known}{detail} " + ("바로 앞이라 멈췄어요. 잠시 뒤 다른 길을 찾을게요." if kind == "STOP" else "가까이 와서 속도를 줄였어요.")
     if kind == "STOP":

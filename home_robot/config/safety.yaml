@@ -11,6 +11,7 @@ safety_guard:
     clear_time: 2.0
     obstacle_hold: 10.0      # 근접 정지가 이보다 오래가면 풀고 에이전트에게 OBSTACLE_STOP으로 알림
     slow_percent: 50.0
+    wet_percent: 40.0        # 미끄러운 바닥(places.yaml의 slippery)에서 쓸 속도와 가속 [%]
     # 막힘: 명령 속도 > stuck_speed 가 stuck_time초 이어지는데 엔코더 이동 < stuck_move
     stuck_speed: 0.05
     stuck_time: 3.0

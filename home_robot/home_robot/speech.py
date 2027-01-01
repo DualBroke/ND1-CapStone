@@ -14,6 +14,8 @@ STOPS = {"USER_STOP": "멈췄어요.", "E_STOP": "비상정지했어요.",      
 def safety(e):
     """안전 사건에서 소리로 할 말. 없으면 ''"""
     kind, reason = e.get("type"), e.get("reason", "")
+    if reason == "SLIPPERY":                    # 안내 중에는 사람에게 따로 알린다 (assist.Escort)
+        return ""
     if kind == "STOP" and e.get("what"):        # 기억해 둔 가구(침대 등)
         return f"{e['what']} 앞이라 멈췄어요."
     if kind == "STOP":
@@ -38,7 +40,9 @@ def report(line, said=()):
         if re.search(r"실패\((E_STOP|SAFETY_STOP)\)", text):
             return ""                           # 멈췄다는 말은 안전 사건에서 이미 했다
         return "아직 멈춘 상태예요." + AGAIN
-    left = re.sub(r"^(완료|보고): ", "", text)
+    if "주무시는 동안" in text:
+        return ""                               # 자는 사람을 깨우지 않는다. 할 말은 떠나기 전에 했다
+    left = re.sub(r"^(완료|미완료|보고): (못 한 일: 도와드리기\. )?", "", text)
     for s in said:
         left = left.replace(s.strip().rstrip("."), "")
     if not re.search(r"[0-9A-Za-z가-힣]{2}", left):

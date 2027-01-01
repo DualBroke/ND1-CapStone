@@ -17,11 +17,11 @@ LLM은 장소 이름만 고르고, 좌표는 코드가 places.yaml에서 넣는�
   last_event() -> 마지막 안전 사건 문장 (없으면 "")
 실제 로봇(ROS)은 agent_node.RosRobot, 시험용은 fake_robot.FakeRobot.
 """
+import functools
 import math
 
-import yaml
-
-from .paths import config_dir, robot_name
+from .paths import load_places as read_places
+from .paths import robot_name
 
 ARRIVE = 0.3          # 도착 판정 거리 [m]
 SPEED = 0.1           # 제한 시간 계산용 평균 속도 [m/s] (제한 시간 = 길 거리 / 0.1 + 20초)
@@ -29,6 +29,7 @@ DETOUR = 3.0          # 길 거리를 모를 때 직선거리에 곱하는 값
 
 robot = None
 PLACES, VIA, FORBIDDEN, ROUTES = {}, {}, [], {}
+SLIPPERY = {}         # 바닥이 미끄러운 곳 {장소: [x 최소, x 최대, y 최소, y 최대]}
 visited = []          # 도착을 확인한 장소 (방문 기록)
 passed = {}           # 경로별로 지난 경유점 번호 {route: set()} (작업 하나 동안 유지)
 
@@ -40,14 +41,15 @@ def reset_task():
 
 
 def load_places(path=None):
-    global PLACES, VIA, FORBIDDEN, ROUTES
-    d = yaml.safe_load(open(path or config_dir() / "places.yaml", encoding="utf-8"))
+    global PLACES, VIA, FORBIDDEN, ROUTES, SLIPPERY
+    d = read_places(path)
     PLACES = d.get("places", {}) or {}
     VIA = d.get("via", {}) or {}
     for k, v in ((d.get("robots") or {}).get(robot_name()) or {}).items():      # 로봇마다 서는 자리가 다른 곳
         (PLACES if k in PLACES else VIA)[k] = {**(PLACES.get(k) or VIA.get(k) or {}), **v}
     FORBIDDEN = d.get("forbidden", []) or []
     ROUTES = d.get("routes", {}) or {}
+    SLIPPERY = d.get("slippery", {}) or {}
 
 
 def bind(r):
@@ -74,6 +76,16 @@ def travel(a, b):
     straight = math.hypot(b[0] - a[0], b[1] - a[1])
     length = robot.path_length(a, b) if hasattr(robot, "path_length") else None
     return max(length, straight) if length is not None else DETOUR * straight
+
+
+def slippery_at(x, y, margin=0.0):
+    """(x, y)가 바닥이 미끄러운 곳이거나 margin 안이면 그 장소 이름"""
+    return next((k for k, (x0, x1, y0, y1) in SLIPPERY.items() if x0 - margin <= x <= x1 + margin and y0 - margin <= y <= y1 + margin), None)
+
+
+def rooms(more=()):
+    """되물을 때 늘어놓을 장소: '거실, 주방, 침실, 화장실'"""
+    return ", ".join([ko(k) for k in ("living_room", "kitchen", "bedroom")] + ([ko("bathroom")] if "bathroom" in PLACES else []) + list(more))
 
 
 def forbidden_at(x, y):
@@ -103,10 +115,22 @@ def route_points(route):
     return out
 
 
+def listening(f):
+    """소리로 묻고 대답을 기다리는 함수에 붙인다. 끝나면 그만 듣는다: 계속 들으면 다음에 시키는 말이 대답으로 들어가 사라진다"""
+    @functools.wraps(f)
+    def run(*a, **k):
+        try:
+            return f(*a, **k)
+        finally:
+            if hasattr(robot, "enough"):
+                robot.enough()
+    return run
+
+
 def stopped():
     """안전 정지 상태이면 실패 문자열, 아니면 빈 문자열 (실습의 arm.check()에 해당)."""
     if hasattr(robot, "urgent") and robot.urgent():
-        return "실패(FIRE): 불이 나서 하던 일을 멈췄어요."
+        return "실패(FIRE): 급한 일이 생겨서 하던 일을 멈췄어요."
     s = robot.safety()
     if s.get("level") in ("STOP", "FAULT") and s.get("latched"):
         code = "E_STOP" if s.get("reason") in ("USER_STOP", "E_STOP") else "SAFETY_STOP"
@@ -136,6 +160,18 @@ def where_am_i() -> str:
             f"안전 상태: {s.get('level', 'NORMAL')}" + (f". 최근 안전 사건: {last}" if last else ""))
 
 
+def someone_at(place):
+    """가려는 자리에 사람이 서 있으면 그 사람의 자리, 아니면 None. 작업대나 충전소처럼 꼭 그 자리여야 하는 곳은 보지 않는다"""
+    p, who = PLACES.get(place), robot.person_at(sure=True) if hasattr(robot, "person_at") else None
+    return who if p and who and place != "dock" and math.dist(who, (p["x"], p["y"])) < 0.8 else None
+
+
+def in_front(place, pose):
+    """place에 서 있는 사람 바로 앞까지 왔는가. 그 사람더러 비키라고 할 일이 아니다"""
+    who = someone_at(place) if pose else None
+    return bool(who) and math.dist(who, pose[:2]) < 1.5
+
+
 def go_to(place: str) -> str:
     """집 안의 장소로 이동한다.
     place는 living_room, kitchen, bedroom, entrance, dock 또는 경유점 hallway 중 하나이다."""
@@ -150,8 +186,17 @@ def go_to(place: str) -> str:
     if pose is None:
         return "실패(SENSOR_FAULT): 현재 위치를 몰라 출발하지 않았어요."
     limit = travel(pose[:2], (p["x"], p["y"])) / SPEED + 20
-    code, detail = robot.navigate(p["x"], p["y"], p.get("yaw", 0.0), limit)
+    if who := someone_at(place):                     # "거실로 와 줘"라고 한 사람이 그 자리에 서 있다
+        from .fetch import step_up
+        _, code, detail, limit = step_up(who)
+    else:
+        code, detail = robot.navigate(p["x"], p["y"], p.get("yaw", 0.0), limit)
     pose = robot.pose()
+    if code in ("SUCCEEDED", "TIMEOUT", "OBSTACLE_STOP", "PERSON_BLOCKS") and in_front(place, pose):
+        if lost := unsure():
+            return lost
+        visited.append(place)
+        return f"성공: {place}에 계신 분 앞에 도착했어요."
     d = math.hypot(p["x"] - pose[0], p["y"] - pose[1]) if pose else float("inf")
     # 시간 초과여도 실제 위치가 목표 안이면 도착이다(마지막 방향 맞추기 중에 끊긴 경우). 완료는 상태로만 판정한다.
     if code in ("SUCCEEDED", "TIMEOUT") and d <= ARRIVE:
@@ -172,7 +217,7 @@ def nav_failure(code, detail, place, limit):
         return (f"실패({code}): 이동 중 안전 정지가 걸려 멈췄어요({detail}). "
                 "사람이 '재개'라고 말할 때까지 움직이지 않아요.")
     if code == "FIRE":
-        return "실패(FIRE): 불이 나서 하던 일을 멈췄어요."
+        return "실패(FIRE): 급한 일이 생겨서 하던 일을 멈췄어요."
     if code == "OBSTACLE_STOP":
         return (f"실패(OBSTACLE_STOP): {place}로 가는 길 앞에 장애물이 있어 멈췄고 비키지 않았어요({detail}). "
                 "경유점 hallway를 거쳐 다른 길로 가 보거나 사용자에게 알려요.")
@@ -241,6 +286,8 @@ def check_at(place: str) -> str:
         if lost := unsure():
             return lost
         return f"성공: 지금 {place}에 있어요({d:.2f} m)."
+    if in_front(place, pose):
+        return f"성공: 지금 {place}에 계신 분 앞에 있어요({d:.2f} m)."
     name, _ = nearest(pose[0], pose[1])
     return f"실패(MISPLACED): {place}에서 {d:.2f} m 떨어진 {name} 부근에 있어요."
 

@@ -7,6 +7,7 @@
 import argparse
 import json
 import math
+import re
 import sys
 import threading
 import time
@@ -26,7 +27,7 @@ from std_msgs.msg import String
 from . import assist
 from . import fire_model as fm
 from .demo_time import datetime
-from .paths import config_dir, map_yaml
+from .paths import config_dir, load_places, map_yaml
 
 WEB = config_dir().parent / "web" / "stage.html"
 KEEP = 300                       # 온도 기록 [초]
@@ -61,11 +62,11 @@ class Stage(Node):
         if t.startswith("말> "):
             t = t[3:]
         elif t.startswith("명령: "):
-            t, kind = t[4:].strip().replace("[화재] ", "").replace("[알람] ", ""), "order"
+            t, kind = re.sub(r"^\[(화재|알람|도움|일정)\] ", "", t[4:].strip()), "order"
         elif t.startswith("로봇> "):
             t, kind = t[4:].strip(), "result"
-        elif t.startswith(("[안전]", "[모의]")):
-            kind = "note"
+        elif t.startswith(("[안전]", "[모의]", "[알림]")):
+            kind = "note" if t.startswith("[안전]") else "note alert"
         elif t.startswith("질문: "):
             t = t[4:]
         else:
@@ -123,7 +124,7 @@ class Stage(Node):
 
 def house():
     info = yaml.safe_load(open(map_yaml(), encoding="utf-8"))
-    places = yaml.safe_load(open(config_dir() / "places.yaml", encoding="utf-8"))["places"]
+    places = load_places()["places"]
     top = map_yaml().parent / (map_yaml().stem + "_top.yaml")
     return {"top": yaml.safe_load(open(top, encoding="utf-8")) if top.exists() else None, "ox": info["origin"][0], "oy": info["origin"][1],
             "rooms": {k: [*x, *y] for k, (x, y, _) in fm.ROOMS.items()}, "names": {k: v["ko"][0] for k, v in places.items()}, "sites": {k: v[1:3] for k, v in fm.SITES.items()},

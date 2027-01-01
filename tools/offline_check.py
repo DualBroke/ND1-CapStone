@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "home_robot"))
 import os
 os.environ.setdefault("CAPSTONE_LOG_DIR", "/tmp/capstone_offline_logs")
+os.environ["CAPSTONE_WORLD"] = "house"
 
 from home_robot import planner, skills                    # noqa: E402
 from home_robot.fake_robot import FakeRobot               # noqa: E402

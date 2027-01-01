@@ -17,6 +17,7 @@ MODEL = os.environ.get("CAPSTONE_MODEL", "qwen3.5:4b")
 OPT = {"temperature": 0, "presence_penalty": 0, "num_ctx": 8192}
 INFO = {"schema_version": "1.0", "prompt_version": ""}
 LOG = log_dir() / "run.jsonl"
+PATIENCE = 90.0                        # LLM의 답을 기다리는 시간 [초]. 처음 한 번은 모델을 읽느라 30초쯤 걸린다
 LATCH = ("E_STOP", "SAFETY_STOP")      # 복구하지 않고 멈추는 실패 코드
 _LATCH_RE = re.compile(r"\((?:" + "|".join(LATCH) + r")\)")
 
@@ -39,6 +40,11 @@ def log(stage, **row):
         f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
 
 
+def chat(*a, **k):
+    """Ollama에 묻는다. 꺼져 있거나 답이 없으면 예외가 난다(끝없이 기다리지 않는다)"""
+    return ollama.Client(timeout=PATIENCE).chat(*a, **k)
+
+
 def call(tools, name, args, stage="skill", **more):
     try:
         table = {f.__name__: f for f in tools}
@@ -54,7 +60,7 @@ def run_agent(messages, tools, limit=15):
     failed = []
     for step in range(limit):
         t0 = time.time()
-        r = ollama.chat(MODEL, messages, tools=tools, think=False, options=OPT)
+        r = chat(MODEL, messages, tools=tools, think=False, options=OPT)
         timed("다시 계획", "실패한 뒤 다음 행동 고르기", time.time() - t0, r)
         messages.append(r.message)
         if not r.message.tool_calls:   # 도구가 필요 없으면 끝

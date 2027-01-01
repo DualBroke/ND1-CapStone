@@ -1,4 +1,4 @@
-"""생활 도움 스킬: 알람과 깨우기, 일정 안내, 앞장서 안내, 따라다니기, 주변 설명.
+"""생활 도움 스킬(약과 물, 급할 때는 care.py): 알람과 깨우기, 일정 안내, 앞장서 안내, 따라다니기, 주변 설명.
 
 skills.py와 같은 약속을 지킨다: 결과는 "성공: ..." 또는 "실패(코드): ...", 완료는 말이 아니라 센서로 판정한다.
   - 일어났는지: 침대 옆에 사람 다리가 새로 나타나 HOLD초 동안 서 있는가. "일어났어"라는 대답만으로는 끝내지 않는다.
@@ -14,18 +14,21 @@ import yaml
 
 from . import skills
 from .demo_time import datetime
-from .paths import config_dir, log_dir
+from .paths import config_dir, log_dir, robot_name
 from .things import ga, name_at
 from .person import Track, blobs, clock, meters
 from .when import duration, spoken
 
-ALARMS = log_dir() / "alarms.json"
-LEAD = 120            # 이만큼 먼저 출발해 침대 옆에서 기다린다 [초]
+ALARMS, DAILY = log_dir() / "alarms.json", log_dir() / "alarms_daily.json"      # 한 번만 울리는 알람, 되풀이하는 알람 [{"time", "days"}]
+PACE = {"burger": 0.22, "human": 0.30, "go2": 0.30}      # 로봇이 낼 수 있는 속도 [m/s]
+EARLY = 10.0          # 알람보다 이만큼 먼저 침대 옆에 닿게 떠난다 [초]. 길에서 조금 늦어져도 시각을 지킨다
+FAR = 600.0           # 알람이 이보다 멀면 걸리는 시간을 셈하지 않는다 [초]
 ROUNDS, ROUND = 6, 12.0      # 깨우는 횟수, 한 번 말하고 지켜보는 시간 [초]
 HOLD = 8.0            # 이만큼 계속 서 있어야 일어난 것으로 본다 [초]
 STAY = 15.0           # 일정을 말한 뒤 다시 눕는지 지켜보는 시간 [초]
 DAYS = "월화수목금토일"
 stood = None          # 깨운 뒤 사람을 이어서 보는 Track
+missed = []           # 로봇이 꺼져 있거나 바빠서 놓친 알람
 bed = []              # 도착했을 때 있던 물건(침대 등)의 점
 
 
@@ -41,33 +44,119 @@ def save_alarms(ts):
     ALARMS.write_text(json.dumps([t.isoformat() for t in sorted(set(ts))]), encoding="utf-8")
 
 
-def set_alarm(at: str) -> str:
-    """정한 시각에 깨우도록 알람을 맞춘다."""
+def daily():
+    try:
+        return json.loads(DAILY.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def often(days):
+    return {DAYS: "매일", DAYS[:5]: "평일마다", DAYS[5:]: "주말마다"}.get(days, f"{'·'.join(days)}요일마다")
+
+
+def refill(after=None):
+    """되풀이하는 알람마다 after 다음에 올 때를 알람 목록에 넣는다"""
+    after, new = after or datetime.now(), []
+    for d in daily():
+        h, m = map(int, d["time"].split(":"))
+        days = [after.replace(hour=h, minute=m, second=0, microsecond=0) + timedelta(days=k) for k in range(8)]
+        new.append(next(t for t in days if t > after and DAYS[t.weekday()] in d["days"]))
+    save_alarms(alarms() + new)
+
+
+def set_alarm(at: str, every: str = "") -> str:
+    """정한 시각에 깨우도록 알람을 맞춘다. every는 되풀이할 요일(월화수목금토일), 비우면 한 번만."""
     t = datetime.fromisoformat(at)
+    if every:
+        row = {"time": f"{t:%H:%M}", "days": every}
+        DAILY.write_text(json.dumps([d for d in daily() if d != row] + [row], ensure_ascii=False), encoding="utf-8")
+        refill()
+        first = min(x for x in alarms() if f"{x:%H:%M}" == row["time"])
+        return f"성공: {often(every)} {'오전' if t.hour < 12 else '오후'} {t.hour % 12 or 12}시{f' {t.minute}분' if t.minute else ''}에 깨워 드릴게요. 처음은 {spoken(first)}{'이에요' if first.minute else '예요'}."
     save_alarms(alarms() + [t])
     return f"성공: {spoken(t)}에 깨워 드릴게요."
 
 
+def alarm_list():
+    """맞춰 둔 알람을 읽는다"""
+    ts, rep = alarms(), daily()
+    if not ts:
+        return "맞춰 둔 알람이 없어요."
+    return f"알람은 {', '.join(spoken(t) for t in ts[:4])}에 맞춰져 있어요." + "".join(f" {often(d['days'])} 되풀이해요." for d in rep[:1])
+
+
 def cancel_alarm() -> str:
-    """맞춰 둔 알람을 모두 지운다."""
+    """맞춰 둔 알람을 모두 지운다. 되풀이하는 알람도 지운다."""
     n = len(alarms())
+    DAILY.unlink(missing_ok=True)
     save_alarms([])
     return f"성공: 알람 {n}개를 지웠어요." if n else "성공: 맞춰 둔 알람이 없어요."
+
+
+def alarm_text():
+    """'내일 오전 7시'. 가장 가까운 알람"""
+    return spoken(alarms()[0])
+
+
+def trip(a, b):
+    """a에서 b까지 가는 데 걸리는 시간 [초]. 모퉁이를 돌고 방향을 맞추느라 낼 수 있는 속도의 80%쯤으로 간다"""
+    return skills.travel(a[:2], b[:2]) / (0.8 * PACE.get(robot_name(), 0.22)) + 6
+
+
+def spot(place):
+    p = skills.target(place)
+    return p["x"], p["y"]
+
+
+_lead = None          # (셈한 때의 자리, 시각, 걸리는 시간)
+
+
+def lead():
+    """알람보다 몇 초 먼저 떠나야 하는가: 지금 있는 곳에서 침실까지의 길로 셈한다. 1초마다 부르므로 자리가 그대로면 전에 셈한 값을 쓴다"""
+    global _lead
+    me, now = skills.robot.pose() if skills.robot else None, datetime.now()
+    if me is None:
+        return 120.0
+    if _lead is None or math.dist(_lead[0], me[:2]) > 0.3 or abs((now - _lead[1]).total_seconds()) > 60:
+        _lead = me[:2], now, trip(me, spot("bedroom")) + EARLY
+    return _lead[2]
+
+
+def soon(at=None):
+    """곧 깨워야 해서 충전소에 다녀올 틈이 없는가"""
+    ts, me = alarms() + ([datetime.fromisoformat(at)] if at else []), skills.robot.pose()
+    if not ts or me is None or (left := (min(ts) - datetime.now()).total_seconds()) > FAR:
+        return False
+    return left < trip(me, spot("dock")) + trip(spot("dock"), spot("bedroom")) + EARLY + 20
+
+
+def good_night(stay: str = "") -> str:
+    """자러 가는 사람에게 깨울 시각을 확인해 주고 인사한다. 이 뒤로는 깨울 때까지 말하지 않는다."""
+    wake = f"{alarm_text()}에 깨워 드릴게요. " if alarms() else "맞춰 둔 알람은 없어요. 깨울 시각을 말하면 그때 깨워 드릴게요. "
+    if plan := coming(alarms()[0] if alarms() else datetime.now() + timedelta(hours=10)):      # 자는 동안 지나갈 일정
+        wake += f"그 전에 {spoken(plan[0])}에 {plan[1]} 일정이 있어서 그때 말로 알려 드릴게요. "
+    text = "안녕히 주무세요. " + wake + ("곧 깨워야 하니 여기서 기다릴게요." if stay else "저는 충전소에서 충전하고 있을게요.")
+    skills.robot.tell(text, volume=50, wait=True)
+    return "성공: " + text
 
 
 def ready_alarms(now=None):
     """출발할 때가 된 알람들. 보기만 하고 꺼내지 않는다."""
     now = now or datetime.now()
-    return [t for t in alarms() if t - timedelta(seconds=LEAD) <= now]
+    ts = [t for t in alarms() if (t - now).total_seconds() < FAR]
+    return [t for t in ts if (t - now).total_seconds() <= lead()] if ts else []
 
 
 def due(now=None):
-    """출발할 때가 된 알람을 하나 꺼낸다. 10분 넘게 지난 것은 버린다(로봇이 꺼져 있던 동안의 알람)."""
+    """출발할 때가 된 알람을 하나 꺼낸다. 10분 넘게 지난 것은 울리지 않고 missed에 적는다(로봇이 꺼져 있던 동안의 알람)."""
     now = now or datetime.now()
     ts, ready = alarms(), ready_alarms(now)
     if not ready:
         return None
     save_alarms([t for t in ts if t not in ready])
+    refill(max([now, *ready]))
+    missed[:] = [t for t in ready if now - t >= timedelta(minutes=10)]
     fresh = [t for t in ready if now - t < timedelta(minutes=10)]
     return fresh[-1] if fresh else None
 
@@ -82,6 +171,31 @@ def events(day):
         if str(r.get("date", "")) == day.isoformat() or DAYS[day.weekday()] in str(r.get("days", "")):
             out.append((str(r.get("time", "")), r["what"]))
     return sorted(out)
+
+
+def at_time(day, t):
+    h, m = map(int, t.split(":"))
+    return datetime(day.year, day.month, day.day, h, m)
+
+
+def coming(until):
+    """지금부터 until 전까지 시각이 정해진 첫 일정 (시각, 할 일) 또는 None"""
+    now = datetime.now()
+    rows = [(at_time(d, t), what) for d in (now.date(), until.date()) for t, what in events(d) if t]
+    return min((r for r in rows if now < r[0] < until), default=None)
+
+
+def time_for(what):
+    """'아침 약 먹기' -> '아침 약 드실 시간이에요.'"""
+    return re.sub(" ?먹기$", " 드실", what) + " 시간이에요."
+
+
+def medicine_due(now, late):
+    """앞으로 2시간 안이거나 지난 지 late분이 안 된 약 일정. 시각이 없는 약 일정은 언제나. 없으면 ''"""
+    for t, what in events(now.date()):
+        if re.search("약(?!속)", what) and (not t or -120 <= (now - at_time(now.date(), t)).total_seconds() / 60 <= late):
+            return what
+    return ""
 
 
 def tell_schedule(day: str = "") -> str:
@@ -127,6 +241,7 @@ def held(sec):
     return n > 0 and seen / n >= 0.7
 
 
+@skills.listening
 def rouse(first):
     """깨우는 말을 하며 일어나기를 기다린다. 일어나면 ''  아니면 실패 문자열"""
     r, snoozed, answered = skills.robot, False, False
@@ -134,7 +249,7 @@ def rouse(first):
     while k < ROUNDS:
         now = datetime.now()
         clock_text = f"{'오전' if now.hour < 12 else '오후'} {now.hour % 12 or 12}시" + (f" {now.minute}분" if now.minute else "")
-        r.tell([first, "일어나 주세요.", "아직 누워 계시네요. 일어나 주세요."][min(k, 2)] + f" 지금은 {clock_text}이에요.",
+        r.tell([first, "일어나 주세요.", "아직 누워 계시네요. 일어나 주세요."][min(k, 2)] + f" 지금은 {clock_text}{'이에요' if now.minute else '예요'}.",
                volume=min(100, 40 + 15 * k), ask=True, wait=True)
         end = r.now() + ROUND
         while r.now() < end and r.wait_scan():
@@ -185,35 +300,26 @@ def wake_person(at: str = "") -> str:
             return "성공: 알람 시각 전에 이미 일어난 것을 확인했어요."
     if fail := rouse("일어나실 시간이에요."):
         if fail.startswith("실패(NOT_AWAKE)"):
-            r.tell("여섯 번 깨웠는데 일어나지 않으셨어요. 다른 분께 알릴게요.", volume=100)
+            r.notice(f"[모의] 보호자 알림: {datetime.now():%H:%M}에 여섯 번 깨웠지만 일어나지 않으셨어요. 한번 살펴봐 주세요 (실제로 연락하지 않음)")
+            r.tell("여섯 번 깨웠는데 일어나지 않으셨어요. 다른 분이 보시게 화면에 알림을 띄울게요.", volume=100)
         return fail
     r.tell("일어나셨네요." + good, wait=True)
     return "성공: 침대 옆에 일어선 것을 확인했어요."
 
 
-def offer_medicine() -> str:
-    """일어난 뒤, 오늘 먹을 약이 남아 있으면 가져다줄지 묻고 가져다준다."""
-    from . import fetch
+@skills.listening
+def call_from_here(why):
+    """침실에 갈 수 없을 때: 제자리에서 큰 소리로 깨운다. 들은 대답 또는 ''"""
     r = skills.robot
-    st, now = r.arm_state(), datetime.now()
-    todo = [(t, w) for t, w in events(now.date()) if re.search("약(?!속)", w)]
-    if not todo or st is None or not st.get("ready", True):
-        return "성공: 가져다드릴 약이 없어요."
-    r.tell(f"{todo[0][1]}가 있어요. 약통을 가져다드릴까요?", ask=True, wait=True)
-    end, heard = r.now() + 20, None
-    while r.now() < end and not heard and r.wait_scan():
-        if blocked := skills.stopped():
-            return blocked
-        heard = r.hear()
-    if not heard or re.search("아니|괜찮|됐|나중|싫|안 ", heard):
-        return "성공: 약은 나중에 드시겠다고 했어요." if heard else "성공: 약을 가져다드릴지 여쭸지만 대답이 없었어요."
-    here = r.pose()
-    r.tell("네, 바로 가져올게요.")
-    skills.VIA["start"] = {"ko": ["부르신 곳"], "x": here[0], "y": here[1], "yaw": here[2]}
-    for step in (lambda: skills.go_to("counter"), lambda: fetch.load_item("medicine"), lambda: fetch.bring("start"), lambda: fetch.hand_over("medicine")):
-        if (got := step()).startswith("실패"):
-            return got
-    return "성공: 약통을 전해 드렸어요."
+    for _ in range(4):
+        r.tell(f"일어나실 시간이에요. {why} 여기서 불러요. 들리면 대답해 주세요.", volume=100, ask=True, wait=True)
+        end = r.now() + 10
+        while r.now() < end and r.wait_scan():
+            if heard := r.hear():
+                r.tell("네, 들었어요. 천천히 일어나세요.", wait=True)
+                return heard
+    r.notice(f"[모의] 보호자 알림: {datetime.now():%H:%M} 알람에 침실로 가지 못했고, 불러도 대답이 없어요 (실제로 연락하지 않음)")
+    return ""
 
 
 def stay_up() -> str:
@@ -229,7 +335,7 @@ def stay_up() -> str:
             if r.now() - stood.seen > 4.0 and math.dist(stood.xy, at) < 0.6:
                 break
         else:
-            return "성공: 다시 눕지 않은 것을 확인했어요" + (f"(다시 누워 {again}번 더 깨웠다)." if again else ".")
+            return "성공: 다시 눕지 않은 것을 확인했어요" + (f"(다시 누워 {again}번 더 깨웠어요)." if again else ".")
         again += 1
         stood.xy = None
         if fail := rouse("다시 누우신 것 같아요. 일어나 주세요."):
@@ -319,6 +425,9 @@ class Escort:
         if self.state == "GO":
             if self.corners and math.dist(me[:2], self.corners[0][:2]) < 0.8:
                 self.r.tell(f"곧 {self.corners.pop(0)[2]}으로 돌아요.")
+            if (wet := skills.slippery_at(*me[:2], 0.6)) and wet not in self.named:
+                self.named.add(wet)
+                self.r.tell(f"{skills.ko(wet)} 바닥이 젖어서 미끄러워요. 천천히 오세요.", volume=85)
             self.warn(me)
             if self.again:                           # 새로 본 물건이 길 옆에 있다: 길을 다시 고른다
                 self.again = False
@@ -372,11 +481,12 @@ def objects(r, me, reach):
     return [b for b in blobs(r.strange()) if b[2] > 0.03 and math.dist(me[:2], b[:2]) < reach]
 
 
+@skills.listening
 def guide_to(place: str) -> str:
     """사람을 데리고 place까지 앞장서서 안내한다. 사람이 뒤처지면 기다린다."""
     if blocked := skills.stopped():
         return blocked
-    p, r = skills.target(place), skills.robot
+    p, r = skills.target(place + "_door") or skills.target(place), skills.robot
     if p is None:
         return f"실패(UNKNOWN_PLACE): {place}는 장소 목록에 없어요."
     me = r.pose()
@@ -415,8 +525,9 @@ def guide_to(place: str) -> str:
         e.track.update(r.people(near=True), r.now())
         if r.now() - e.track.seen < 0.6 and math.dist(r.pose()[:2], e.track.xy) < 1.5:
             skills.visited.append(place)
-            r.tell(f"{skills.ko(place)}에 도착했어요.", wait=True)
-            return (f"성공: 사람과 함께 {skills.ko(place)}에 도착했어요(기다린 횟수 {e.waits}, "
+            at_door = skills.target(place + "_door") is not None
+            r.tell(f"{skills.ko(place)}에 도착했어요." if not at_door else f"{skills.ko(place)} 문 앞이에요. 바닥이 젖어서 미끄러우니 천천히 들어가세요. 저는 여기서 기다릴게요.", volume=85 if at_door else 70, wait=True)
+            return (f"성공: 사람과 함께 {skills.ko(place)}{' 앞' if at_door else ''}에 도착했어요(기다린 횟수 {e.waits}, "
                     f"사람과의 거리 평균 {sum(e.gaps) / max(1, len(e.gaps)):.1f} m, 최대 {max(e.gaps, default=0):.1f} m).")
     return f"실패(PERSON_LOST): 로봇은 {skills.ko(place)}에 도착했지만 사람이 따라오지 않았어요."
 

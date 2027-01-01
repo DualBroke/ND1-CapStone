@@ -34,17 +34,21 @@ LOW, MID, TOP = 0.03, 0.27, 0.6      # 충돌 상자의 층: 바퀴 로봇과 Li
 # (x0, y0, x1, y1, 왼쪽 면, 오른쪽 면): 시작점에서 끝점을 볼 때 왼쪽·오른쪽 면의 무늬
 W, E = -5.92, 8.1                    # 서쪽, 동쪽 벽의 가운데 선
 S, N = -0.125, 5.82
+BW, BE, BN = -3.5, -0.5, 8.15          # 화장실의 서쪽, 동쪽, 북쪽 벽. 거실 북쪽 벽에 붙어 있다
+WET = 0.15                           # 화장실 바닥의 마찰 계수 (물기). 다른 바닥은 100
 WALLS = [
     (W, S, 0.70, S, "paper", "brick"), (1.55, S, E, S, "tile_wall", "brick"),          # 앞벽 (앞문 x 0.70~1.55)
     (E, S, E, N, "tile_wall", "brick"),
-    (E, N, 2.33, N, "tile_wall", "brick"), (2.33, N, 0.0, N, "paper_blue", "brick"), (0.0, N, W, N, "paper", "brick"),
+    (E, N, 2.33, N, "tile_wall", "brick"), (2.33, N, 0.0, N, "paper_blue", "brick"), (0.0, N, BE, N, "paper", "brick"),
+    (BE, N, -1.45, N, "paper", "tile_wall"), (-2.35, N, BW, N, "paper", "tile_wall"), (BW, N, W, N, "paper", "brick"),       # 거실 | 화장실 (문 x -2.35~-1.45)
+    (BE, N + T / 2, BE, BN, "tile_wall", "brick"), (BE, BN, BW, BN, "tile_wall", "brick"), (BW, BN, BW, N + T / 2, "tile_wall", "brick"),      # 화장실
     (W, N, W, S, "paper_green", "brick"),
     (0.0, 0.95, 0.0, N, "paper", "paper_blue"),                                        # 거실 | 침실
     (0.0, 0.95, 2.33, 0.95, "paper_blue", "paper"),                                    # 침실 | 현관 복도
     (2.33, 0.95, 2.33, 4.18, "paper_blue", "paper"), (2.33, 5.06, 2.33, N, "paper_blue", "paper"),   # 침실 | 주방 (문 y 4.18~5.06)
 ]
-DOORS = [(0.70, S, 1.55, S), (2.33, 4.18, 2.33, 5.06)]
-FLOORS = [("deck", W, -2.45, E, S), ("oak", W, S, 2.33, N), ("oak_dark", 0.0, 0.95, 2.33, N), ("tile", 2.33, S, E, N)]
+DOORS = [(0.70, S, 1.55, S), (-1.45, N, -2.35, N), (2.33, 4.18, 2.33, 5.06)]
+FLOORS = [("deck", W, -2.45, E, S), ("oak", W, S, 2.33, N), ("oak_dark", 0.0, 0.95, 2.33, N), ("tile", 2.33, S, E, N), ("bath", BW, N, BE, BN)]
 YARD = (-5.92, -5.0, 8.1)            # 울타리: 서쪽 x, 남쪽 y, 동쪽 x
 
 # (모델, x, y, 방향[도], 바닥에서 높이, 부딪히는가, 크기배율)   부딪히는가: 1 메시대로, 2 지도에서만 바닥 전체를 막음, 3 LiDAR에도 바닥 전체가 막힘, 0 장식
@@ -66,17 +70,17 @@ PROPS = [
     # 마당
     ("BalconyTable_01", 4.6, -1.55, 0, 0, 2, 1.5), ("ChairD_01", 5.45, -1.55, 180, 0, 2, 1), ("ChairD_01", 3.75, -1.55, 0, 0, 2, 1),
 ]
-WINDOWS = [(-4.6, S, 0), (-2.0, S, 0), (4.2, S, 0), (-2.6, N, 0), (W, 1.6, 90), (E, 1.6, 90), (3.0, N, 0, 0.9)]     # 가운데 x, y, 방향, 폭
-RUGS = [("rug", -2.75, 2.75, 2.6, 2.3), ("rug_blue", 1.45, 2.9, 1.1, 1.9), ("mat", 1.12, 0.32, 0.8, 0.5), ("mat", 1.12, -0.55, 0.8, 0.45)]
+WINDOWS = [(-4.6, S, 0), (-2.0, S, 0), (4.2, S, 0), (-4.55, N, 0, 1.5), (W, 1.6, 90), (E, 1.6, 90), (3.0, N, 0, 0.9)]     # 가운데 x, y, 방향, 폭
+RUGS = [("rug", -2.75, 2.75, 2.6, 2.3), ("rug_blue", 1.45, 2.9, 1.1, 1.9), ("mat", 1.12, 0.32, 0.8, 0.5), ("mat", 1.12, -0.55, 0.8, 0.45), ("mat", -1.9, 5.45, 0.75, 0.42)]
 ARTS = [("art1", 0.0, 1.45, 180, 0.9, 0.65), ("art2", 0.5, 0.95, 270, 0.5, 0.65), ("art3", 1.8, 0.95, 270, 0.5, 0.65),
         ("art4", 2.33, 2.5, 0, 0.9, 0.65), ("art2", 0.0, 2.2, 0, 0.7, 0.55), ("art3", 2.33, 3.3, 180, 0.5, 0.65)]
 PLANTS = [(-5.5, 1.45, 0.75), (-0.42, 0.95 + 0.4, 0.6), (7.7, 0.35, 0.8), (2.72, 0.32, 0.0)]     # x, y, 크기 (0이면 놓지 않음)
 HEDGES = [(-5.55, -4.72, 1.05, -4.72), (2.35, -4.72, 7.75, -4.72)]                                # 울타리 안쪽 산울타리
-TREES = [(-7.4, -3.2, 1.2), (-3.6, -6.6, 1.0), (4.0, -6.9, 1.3), (9.7, -2.6, 1.1), (9.9, 3.8, 1.3), (-7.8, 3.0, 1.3), (0.0, 8.3, 1.2), (5.5, 8.6, 1.4)]
+TREES = [(-7.4, -3.2, 1.2), (-3.6, -6.6, 1.0), (4.0, -6.9, 1.3), (9.7, -2.6, 1.1), (9.9, 3.8, 1.3), (-7.8, 3.0, 1.3), (1.9, 8.4, 1.2), (5.5, 8.6, 1.4)]
 
 
 # ---------------------------------------------------------------- 무늬 (이어 붙여도 이음매가 없다)
-SIZE = {"oak": (2.4, 1.2), "oak_dark": (2.4, 1.2), "tile": (1.2, 1.2), "deck": (2.4, 1.2), "grass": (3, 3), "brick": (1.2, 0.9),
+SIZE = {"oak": (2.4, 1.2), "oak_dark": (2.4, 1.2), "bath": (0.8, 0.8), "tile": (1.2, 1.2), "deck": (2.4, 1.2), "grass": (3, 3), "brick": (1.2, 0.9),
         "paper": (1.5, 1.5), "paper_green": (1.5, 1.5), "paper_blue": (1.5, 1.5), "tile_wall": (0.6, 0.6), "leaf": (0.8, 0.8),
         "fence": (1.0, 1.0), "stone": (1.0, 1.0)}      # 무늬 한 장의 실제 크기 [m]. 없으면 한 장을 늘여 붙인다
 rng = np.random.default_rng(7)
@@ -185,6 +189,9 @@ def textures():
             d.polygon([(0, n), *pts, (n, n)], fill=c)
         d.ellipse([n * (0.2 + 0.1 * i), n * 0.12, n * (0.2 + 0.1 * i) + 95, n * 0.12 + 95], fill=cs[-1])
         t[f"art{i}"] = np.array(im, float)
+    a = np.array([128, 158, 166]) * (1 + 0.03 * noise(512, 512, (30, 30), (4, 4)))[..., None]
+    a *= np.kron(1 + 0.05 * np.random.default_rng(5).normal(size=(4, 4)), np.ones((128, 128)))[..., None]
+    t["bath"] = grout(a, 4, 4, 5, (206, 212, 212))
     return t
 
 
@@ -431,7 +438,7 @@ def tree(x, y, k):
 def floor(tex, ppm=142):
     """바닥 전체 그림: 바닥재, 러그, 충전 표시 위에 벽·가구의 그림자를 미리 그려 넣는다. Gazebo의 그림자는 전등과 함께 쓰면
     햇빛까지 모두 가려져 쓰지 않는다(2026-12-31 확인). 화면 계산도 가벼워진다."""
-    x0, y0, x1, y1 = YARD[0] - 0.12, YARD[1] - 0.12, YARD[2] + 0.12, N + 0.12
+    x0, y0, x1, y1 = YARD[0] - 0.12, YARD[1] - 0.12, YARD[2] + 0.12, BN + 0.12
     w, h = int((x1 - x0) * ppm), int((y1 - y0) * ppm)
     img = np.zeros((h, w, 3))
     X, Y = x0 + (np.arange(w) + 0.5) / ppm, y1 - (np.arange(h) + 0.5) / ppm
@@ -451,6 +458,13 @@ def floor(tex, ppm=142):
         lay(*f)
     for name, x, y, sx, sy in RUGS:
         lay(name, x - sx / 2, y - sy / 2, x + sx / 2, y + sy / 2, True)
+    j, i = np.where((Y > N) & (Y < BN))[0], np.where((X > BW) & (X < BE))[0]                     # 물기: 젖은 곳은 어둡고 가장자리가 반짝인다
+    g = ndimage.gaussian_filter(np.random.default_rng(11).normal(size=(len(j), len(i))), 0.17 * ppm)
+    g /= g.std()
+    wet = np.clip((g - 0.1) * 6, 0, 1)
+    shine = np.exp(-((g - 0.13) / 0.07) ** 2)
+    a = img[np.ix_(j, i)] * (1 - 0.30 * wet)[..., None]
+    img[np.ix_(j, i)] = a + (np.array((236, 246, 250)) - a) * (0.55 * np.clip(shine, 0, 1))[..., None]
     for k, c in ((0.25, (62, 68, 76)), (0.19, (104, 214, 160)), (0.165, (62, 68, 76)), (0.05, (104, 214, 160))):      # 충전소 표시
         img[np.ix_(np.abs(Y + 1.5) < k, np.abs(X + 2.0) < k)] = c
     im = Image.new("L", (w, h))
@@ -464,8 +478,50 @@ def floor(tex, ppm=142):
     return img * (1 - 0.40 * np.clip(near * 1.5, 0, 1) - 0.22 * np.clip(wide * 1.6, 0, 1) - 0.16 * cast)[..., None]
 
 
+def bathroom():
+    """욕조, 변기, 세면대, 샤워기, 미끄럼 주의 표지판. 내려받은 모델에 없어 직접 만든다"""
+    steel, water, yellow = color(196, 200, 204, 0.9), color(150, 200, 220, 0.9, 0.75), color(246, 200, 40, 0.3)
+    x, y, lx, ly = BW + T / 2 + 0.38, 7.24, 0.76, 1.64                                            # 욕조
+    box(x, y, 0.13, lx, ly, 0.26, WHITE)
+    for dx, dy, a, b in ((lx / 2 - 0.04, 0, 0.08, ly), (0.04 - lx / 2, 0, 0.08, ly), (0, ly / 2 - 0.05, lx, 0.10), (0, 0.05 - ly / 2, lx, 0.10)):
+        box(x + dx, y + dy, 0.28, a, b, 0.56, WHITE)
+    box(x, y, 0.43, lx - 0.12, ly - 0.16, 0.01, water, shadow=False)
+    block(x, y, 0, 0.56, lx, ly)
+    shape("c", BW + T / 2 + 0.05, y + 0.45, 1.3, 0.014, 1.3, steel)                               # 샤워기
+    box(BW + T / 2 + 0.16, y + 0.45, 1.95, 0.24, 0.025, 0.025, steel)
+    shape("c", BW + T / 2 + 0.28, y + 0.45, 1.93, 0.09, 0.02, steel)
+    x, y = -1.25, BN - T / 2                                                                      # 변기
+    box(x, y - 0.10, 0.60, 0.40, 0.19, 0.40, WHITE)
+    box(x, y - 0.10, 0.81, 0.43, 0.21, 0.03, WHITE)
+    box(x, y - 0.24, 0.19, 0.24, 0.40, 0.38, WHITE)
+    for k, h, c in ((0.20, 0.04, WHITE), (0.13, 0.05, color(186, 212, 222, 0.8))):
+        shape("c", x, y - 0.44, 0.39, k, h, c)
+    shape("c", x, y - 0.44, 0.20, 0.15, 0.36, WHITE)
+    block(x, y - 0.33, 0, 0.80, 0.42, 0.66)
+    x, y = BE - T / 2 - 0.23, 6.62                                                                # 세면대와 거울
+    box(x + 0.01, y, 0.40, 0.42, 0.80, 0.76, WOOD)
+    for dy in (-0.2, 0.2):
+        box(x - 0.205, y + dy, 0.42, 0.012, 0.37, 0.62, color(170, 122, 80))
+        box(x - 0.215, y + dy * 0.3, 0.55, 0.014, 0.02, 0.14, steel)
+    box(x, y, 0.80, 0.46, 0.84, 0.05, WHITE)
+    shape("c", x - 0.02, y, 0.828, 0.17, 0.012, color(206, 218, 222, 0.7))
+    shape("c", x + 0.17, y, 0.90, 0.014, 0.16, steel)
+    box(x + 0.11, y, 0.975, 0.13, 0.022, 0.02, steel)
+    box(BE - T / 2 - 0.012, y, 1.50, 0.024, 0.72, 0.86, WOOD)
+    box(BE - T / 2 - 0.022, y, 1.50, 0.024, 0.66, 0.80, mat("glass", shine=0.8))
+    block(x, y, 0, 0.82, 0.46, 0.84)
+    for dz, c in ((0.0, (222, 232, 236)), (0.34, (120, 160, 176))):                               # 수건
+        box(BW + T / 2 + 1.6, BN - T / 2 - 0.03, 1.15 + dz, 0.5, 0.03, 0.28, color(*c))
+    x, y = -2.72, 6.10                                                                            # 미끄럼 주의 표지판
+    for s in (1, -1):
+        vis.append(f"<visual name='v{len(vis)}'><pose>{x} {y + 0.065 * s} 0.25 {0.26 * s} 0 0</pose><geometry><box><size>0.24 0.012 0.50</size></box></geometry>{yellow}</visual>")
+        vis.append(f"<visual name='v{len(vis)}'><pose>{x} {y + 0.075 * s} 0.27 {0.26 * s} 0 0</pose><geometry><box><size>0.035 0.012 0.17</size></box></geometry>{DARK}</visual>")
+        vis.append(f"<visual name='v{len(vis)}'><pose>{x} {y + 0.108 * s} 0.14 {0.26 * s} 0 0</pose><geometry><box><size>0.035 0.012 0.035</size></box></geometry>{DARK}</visual>")
+    block(x, y, 0, 0.5, 0.24, 0.24)
+
+
 def build():
-    x0, y0, x1, y1 = YARD[0] - 0.12, YARD[1] - 0.12, YARD[2] + 0.12, N + 0.12
+    x0, y0, x1, y1 = YARD[0] - 0.12, YARD[1] - 0.12, YARD[2] + 0.12, BN + 0.12
     vis.append(f"<visual name='floor'><pose>{(x0 + x1) / 2} {(y0 + y1) / 2} 0.001 0 0 0</pose><cast_shadows>0</cast_shadows><geometry><plane>"
                f"<normal>0 0 1</normal><size>{x1 - x0} {y1 - y0}</size></plane></geometry>{mat('floor', shine=0.08)}</visual>")
     for w in WALLS:
@@ -482,6 +538,7 @@ def build():
             box(x + d * math.cos(a), y + d * math.sin(a), 1.5, w + k, 0.024, h + k, m, a + math.pi / 2)
     for p in PLANTS:
         plant(*p)
+    bathroom()
     # 앞문은 바깥으로 활짝 열어 벽에 붙여 둔다
     box(2.02, S - T / 2 - 0.04, 1.03, 0.84, 0.045, 2.04, mat("door"))
     shape("s", 2.36, S - T / 2 - 0.085, 1.0, 0.03, 0, color(206, 178, 96, 0.8))
@@ -515,6 +572,14 @@ def light(name, kind, pose, c, extra):
     return (f"<light name='{name}' type='{kind}'><pose>{pose}</pose><diffuse>{c} {c} {c * 0.94:.3f} 1</diffuse><specular>0.1 0.1 0.1 1</specular>{extra}</light>")
 
 
+def floors():
+    """바퀴가 닿는 바닥. 평면 하나로는 방마다 마찰을 다르게 할 수 없고, 얇은 판을 얹으면 턱이 생긴다. 그래서 윗면 높이가 같은 상자를 이어 놓는다"""
+    def slab(name, x0, y0, x1, y1, mu, mu2):
+        return (f"<collision name='{name}'><pose>{(x0 + x1) / 2} {(y0 + y1) / 2} -0.5 0 0 0</pose><geometry><box><size>{x1 - x0} {y1 - y0} 1</size></box></geometry>"
+                f"<surface><friction><ode><mu>{mu}</mu><mu2>{mu2}</mu2></ode></friction></surface></collision>")
+    return slab("dry", -30, -30, 30, N + T / 2, 100, 50) + "\n" + slab("wet", BW, N + T / 2, BE, BN, WET, WET)
+
+
 def world():
     ground = mat("grass", 60, 60, 0.0)
     lamps = [(-2.9, 2.8), (1.2, 3.0), (5.2, 2.6)]
@@ -528,8 +593,7 @@ def world():
 <constraints><cfm>0.00001</cfm><erp>0.2</erp><contact_max_correcting_vel>2000</contact_max_correcting_vel><contact_surface_layer>0.01</contact_surface_layer></constraints></ode></physics>
 {light("sun", "directional", "0 0 10 0 0 0", 0.62, "<cast_shadows>0</cast_shadows><direction>0.38 0.42 -0.82</direction>")}
 {"".join(light(f"lamp{i}", "point", f"{x} {y} 2.1 0 0 0", 0.22, "<cast_shadows>0</cast_shadows><attenuation><range>25</range><constant>0.5</constant><linear>0.12</linear><quadratic>0.08</quadratic></attenuation>") for i, (x, y) in enumerate(lamps))}
-<model name="ground_plane"><static>1</static><link name="link"><collision name="collision"><geometry><plane><normal>0 0 1</normal><size>100 100</size></plane></geometry>
-<surface><friction><ode><mu>100</mu><mu2>50</mu2></ode></friction></surface></collision>
+<model name="ground_plane"><static>1</static><link name="link">{floors()}
 <visual name="visual"><pose>0 0 -0.06 0 0 0</pose><cast_shadows>0</cast_shadows><geometry><box><size>60 60 0.1</size></box></geometry>{ground}</visual></link></model>
 <model name="home"><static>1</static><link name="link">
 {chr(10).join(col)}
@@ -540,7 +604,7 @@ def world():
 
 
 def save_map(path):
-    x0, y0, x1, y1 = YARD[0] - 0.6, YARD[1] - 0.6, YARD[2] + 0.6, N + 0.6
+    x0, y0, x1, y1 = YARD[0] - 0.6, YARD[1] - 0.6, YARD[2] + 0.6, BN + 0.6
     w, h = round((x1 - x0) / RES), round((y1 - y0) / RES)
     k = 4                                                 # 촘촘하게 그린 뒤, 조금이라도 걸린 칸을 막힘으로
     im = Image.new("L", (w * k, h * k))

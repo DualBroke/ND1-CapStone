@@ -15,9 +15,8 @@ import time
 from pathlib import Path
 
 import numpy as np
-import yaml
 
-from .paths import config_dir
+from .paths import load_places
 from .stopwords import RESUME, STOP
 
 RATE, FRAME = 16000, 480                              # 30 ms
@@ -93,7 +92,7 @@ class Segmenter:
 
 
 def known_words():
-    places = yaml.safe_load((config_dir() / "places.yaml").read_text(encoding="utf-8"))
+    places = load_places()
     names = [k for g in ("places", "via") for p in (places.get(g) or {}).values() for k in p["ko"]]
     return [w for w in {*names, *STOP, *RESUME} if len(w) > 1]
 

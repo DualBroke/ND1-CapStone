@@ -74,6 +74,44 @@ material Home/art4_1.00_1.00
   }
  }
 }
+material Home/brick_0.55_2.56
+{
+ technique
+ {
+  pass
+  {
+   ambient 1 1 1 1
+   diffuse 1 1 1 1
+   specular 0.05 0.05 0.05 1 20
+   texture_unit
+   {
+    texture home_brick.jpg
+    filtering anisotropic
+    max_anisotropy 8
+    scale 1.81818 0.39130
+   }
+  }
+ }
+}
+material Home/brick_2.01_2.56
+{
+ technique
+ {
+  pass
+  {
+   ambient 1 1 1 1
+   diffuse 1 1 1 1
+   specular 0.05 0.05 0.05 1 20
+   texture_unit
+   {
+    texture home_brick.jpg
+    filtering anisotropic
+    max_anisotropy 8
+    scale 0.49793 0.39130
+   }
+  }
+ }
+}
 material Home/brick_2.08_2.56
 {
  technique
@@ -93,6 +131,44 @@ material Home/brick_2.08_2.56
   }
  }
 }
+material Home/brick_2.15_2.56
+{
+ technique
+ {
+  pass
+  {
+   ambient 1 1 1 1
+   diffuse 1 1 1 1
+   specular 0.05 0.05 0.05 1 20
+   texture_unit
+   {
+    texture home_brick.jpg
+    filtering anisotropic
+    max_anisotropy 8
+    scale 0.46512 0.39130
+   }
+  }
+ }
+}
+material Home/brick_2.63_2.56
+{
+ technique
+ {
+  pass
+  {
+   ambient 1 1 1 1
+   diffuse 1 1 1 1
+   specular 0.05 0.05 0.05 1 20
+   texture_unit
+   {
+    texture home_brick.jpg
+    filtering anisotropic
+    max_anisotropy 8
+    scale 0.37975 0.39130
+   }
+  }
+ }
+}
 material Home/brick_4.94_2.56
 {
  technique
@@ -108,25 +184,6 @@ material Home/brick_4.94_2.56
     filtering anisotropic
     max_anisotropy 8
     scale 0.20236 0.39130
-   }
-  }
- }
-}
-material Home/brick_5.07_2.56
-{
- technique
- {
-  pass
-  {
-   ambient 1 1 1 1
-   diffuse 1 1 1 1
-   specular 0.05 0.05 0.05 1 20
-   texture_unit
-   {
-    texture home_brick.jpg
-    filtering anisotropic
-    max_anisotropy 8
-    scale 0.19737 0.39130
    }
   }
  }
@@ -291,7 +348,7 @@ material Home/glass_1.00_1.00
   {
    ambient 1 1 1 1
    diffuse 1 1 1 1
-   specular 0.6 0.6 0.6 1 20
+   specular 0.8 0.8 0.8 1 20
    texture_unit
    {
     texture home_glass.jpg
@@ -359,6 +416,25 @@ material Home/leaf_8.25_0.87
   }
  }
 }
+material Home/paper_0.44_1.53
+{
+ technique
+ {
+  pass
+  {
+   ambient 1 1 1 1
+   diffuse 1 1 1 1
+   specular 0.05 0.05 0.05 1 20
+   texture_unit
+   {
+    texture home_paper.jpg
+    filtering anisotropic
+    max_anisotropy 8
+    scale 2.28659 0.65217
+   }
+  }
+ }
+}
 material Home/paper_0.50_1.53
 {
  technique
@@ -416,6 +492,63 @@ material Home/paper_0.59_0.09
   }
  }
 }
+material Home/paper_0.60_0.09
+{
+ technique
+ {
+  pass
+  {
+   ambient 1 1 1 1
+   diffuse 1 1 1 1
+   specular 0.05 0.05 0.05 1 20
+   texture_unit
+   {
+    texture home_paper.jpg
+    filtering anisotropic
+    max_anisotropy 8
+    scale 1.66667 10.71429
+   }
+  }
+ }
+}
+material Home/paper_0.63_1.53
+{
+ technique
+ {
+  pass
+  {
+   ambient 1 1 1 1
+   diffuse 1 1 1 1
+   specular 0.05 0.05 0.05 1 20
+   texture_unit
+   {
+    texture home_paper.jpg
+    filtering anisotropic
+    max_anisotropy 8
+    scale 1.58562 0.65217
+   }
+  }
+ }
+}
+material Home/paper_0.76_1.53
+{
+ technique
+ {
+  pass
+  {
+   ambient 1 1 1 1
+   diffuse 1 1 1 1
+   specular 0.05 0.05 0.05 1 20
+   texture_unit
+   {
+    texture home_paper.jpg
+    filtering anisotropic
+    max_anisotropy 8
+    scale 1.30890 0.65217
+   }
+  }
+ }
+}
 material Home/paper_1.66_1.53
 {
  technique
@@ -431,6 +564,25 @@ material Home/paper_1.66_1.53
     filtering anisotropic
     max_anisotropy 8
     scale 0.60338 0.65217
+   }
+  }
+ }
+}
+material Home/paper_1.72_1.53
+{
+ technique
+ {
+  pass
+  {
+   ambient 1 1 1 1
+   diffuse 1 1 1 1
+   specular 0.05 0.05 0.05 1 20
+   texture_unit
+   {
+    texture home_paper.jpg
+    filtering anisotropic
+    max_anisotropy 8
+    scale 0.58230 0.65217
    }
   }
  }
@@ -469,25 +621,6 @@ material Home/paper_3.35_1.53
     filtering anisotropic
     max_anisotropy 8
     scale 0.29845 0.65217
-   }
-  }
- }
-}
-material Home/paper_4.05_1.53
-{
- technique
- {
-  pass
-  {
-   ambient 1 1 1 1
-   diffuse 1 1 1 1
-   specular 0.05 0.05 0.05 1 20
-   texture_unit
-   {
-    texture home_paper.jpg
-    filtering anisotropic
-    max_anisotropy 8
-    scale 0.24687 0.65217
    }
   }
  }
@@ -625,6 +758,44 @@ material Home/stone_0.40_0.40
   }
  }
 }
+material Home/tile_wall_1.58_3.83
+{
+ technique
+ {
+  pass
+  {
+   ambient 1 1 1 1
+   diffuse 1 1 1 1
+   specular 0.05 0.05 0.05 1 20
+   texture_unit
+   {
+    texture home_tile_wall.jpg
+    filtering anisotropic
+    max_anisotropy 8
+    scale 0.63425 0.26087
+   }
+  }
+ }
+}
+material Home/tile_wall_1.91_3.83
+{
+ technique
+ {
+  pass
+  {
+   ambient 1 1 1 1
+   diffuse 1 1 1 1
+   specular 0.05 0.05 0.05 1 20
+   texture_unit
+   {
+    texture home_tile_wall.jpg
+    filtering anisotropic
+    max_anisotropy 8
+    scale 0.52356 0.26087
+   }
+  }
+ }
+}
 material Home/tile_wall_10.17_3.83
 {
  technique
@@ -659,6 +830,44 @@ material Home/tile_wall_10.91_3.83
     filtering anisotropic
     max_anisotropy 8
     scale 0.09166 0.26087
+   }
+  }
+ }
+}
+material Home/tile_wall_4.01_3.83
+{
+ technique
+ {
+  pass
+  {
+   ambient 1 1 1 1
+   diffuse 1 1 1 1
+   specular 0.05 0.05 0.05 1 20
+   texture_unit
+   {
+    texture home_tile_wall.jpg
+    filtering anisotropic
+    max_anisotropy 8
+    scale 0.24938 0.26087
+   }
+  }
+ }
+}
+material Home/tile_wall_5.26_3.83
+{
+ technique
+ {
+  pass
+  {
+   ambient 1 1 1 1
+   diffuse 1 1 1 1
+   specular 0.05 0.05 0.05 1 20
+   texture_unit
+   {
+    texture home_tile_wall.jpg
+    filtering anisotropic
+    max_anisotropy 8
+    scale 0.19011 0.26087
    }
   }
  }

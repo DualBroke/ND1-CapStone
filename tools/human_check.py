@@ -3,7 +3,7 @@
   bash tools/run_human.sh                  # 전부 (여러 벌 동시)
   python3 tools/human_check.py f1 h1       # 켜 둔 시뮬레이션에서 고른 것만
 f1 컵 가져다주기 · h1 매달린 등을 비켜 안내 · h2 튀어나온 선반 · w1 깨우고 일정, 약까지 · b1 가스레인지 불 · b2 콘센트 불, 이동 중 경보
-p1 길을 막은 사람 · c1 요리하는 열은 불이 아님 · q1 이유와 온도, 이동 중에 시각 묻기 · t1 여러 곳을 오가며 예행연습의 예상과 실제 비교
+p1 길을 막은 사람 · c1 요리하는 열은 불이 아님 · z1 "이제 잘게": 충전소에서 기다리다 깨우러 감 · k1 미끄러운 화장실에 들어갔다 나오기 · k2 화장실 문 앞까지 안내 · m1 약과 물, 두 번째 약은 되묻기 · m2 넘어졌다는 말에 하던 일을 멈추고 도우러 감 · m3 바쁠 때 부탁은 나중에 · m4 약 시간이 되면 먼저 찾아옴(CAPSTONE_CLOCK=07:58로 켠다) · q1 이유와 온도, 이동 중에 시각 묻기 · t1 여러 곳을 오가며 예행연습의 예상과 실제 비교
 s1 이동 중 "멈춰"와 비상정지 · s2 갑자기 나타난 상자 · s3 되묻기와 거절
 """
 import json
@@ -13,6 +13,7 @@ import threading
 import time
 
 import scenario_lib as lib
+from home_robot.paths import log_dir
 from std_msgs.msg import Empty
 
 LIVING, BEHIND = (-3.5, 1.2, 0.0), (-4.3, 1.2)
@@ -68,7 +69,8 @@ def do(text=None, timeout=300, watch=None):
 
 
 def restock():
-    """앞 장면에서 사람에게 준 물건을 작업대로 돌려놓는다. 같은 장면을 되풀이할 수 있게"""
+    """앞 장면에서 사람에게 준 물건을 작업대로 돌려놓고, 약을 드렸다는 기록도 지운다. 같은 장면을 되풀이할 수 있게"""
+    (log_dir() / "care.json").unlink(missing_ok=True)
     pub_arm.publish(lib.String(data=json.dumps({"id": "restock", "cmd": "restock", "item": ""})))
 
 
@@ -128,9 +130,145 @@ def w1():
     on_word("일어나", lambda: person("stand"))
     on_word("약통을 가져다드릴까요", lambda: n.say("응 가져다줘"))
     on_word("받았어라고", lambda: n.say("받았어"))
+    on_word("물도 가져다드릴까요", lambda: n.say("아니 괜찮아"))
     rep = do(None, 400)
     return {"W1 깨우고 일정 안내, 약까지": first.startswith("로봇> 완료") and rep.startswith("로봇> 완료") and P["mode"] == "stand" and any("일정이" in w for w in words())
             and ("전해 드렸어요" in rep or not any("약통을" in w for w in words()))}
+
+
+def z1():
+    """충전소에 가 있다가 깨울 시각에 맞춰 침대로 오는가. 자는 동안 소리를 내지 않는가"""
+    setup()
+    person("lie")
+    t0 = time.time()
+    rep = do("나 이제 잘게, 4분 뒤에 깨워 줘")
+    quiet, at = words(), n.truth()[:2]
+    far = math.dist(at, (-2.0, -1.5))
+    print(f"    충전소와의 거리 {far:.2f} m, 말 {quiet}")
+    n.events.clear()
+    left = came = None                               # 충전소를 떠난 때, 침대 옆에 온 때
+    while time.time() - t0 < 300 and not any("일어나" in w for w in words()):
+        now, xy = time.time() - t0, n.truth()[:2]
+        left = left or (now if math.dist(xy, (-2.0, -1.5)) > 0.6 else None)
+        came = came or (now if math.dist(xy, (0.9, 3.2)) < 0.35 else None)
+        time.sleep(0.2)
+    woke, bed = time.time() - t0, math.dist(n.truth()[:2], (0.9, 3.2))
+    time.sleep(2)
+    person("stand")
+    on_word("약통을 가져다드릴까요", lambda: n.say("아니 괜찮아"))
+    end = n.wait_report(prefix=("로봇>",), timeout=150) or ""
+    print(f"    출발 {left or 0:.0f}초, 침대 옆 도착 {came or 0:.0f}초, 알람 240초쯤")
+    print(f"    {woke:.0f}초 뒤 첫 깨우는 말, 침실과의 거리 {bed:.2f} m, {end}")
+    return {"Z1 잘게: 충전소에서 기다리다 제때 깨움": rep.startswith("로봇> 완료") and far < 0.4 and len(quiet) == 1 and abs(woke - 240) < 15 and came and came > 205 and bed < 1.0 and end.startswith("로봇> 완료")}
+
+
+def m4():
+    """약 시간이 되면 시키지 않아도 사람에게 와서 묻고, 약과 물을 가져다준다"""
+    setup((-2.0, -1.5, 0.0), (-3.4, 1.2))
+    n.say("거실로 가 줘")                         # 사람을 한 번 보게 한다
+    do(None, 200)
+    n.say("충전하러 가")
+    do(None, 200)
+    on_word("약통을 가져다드릴까요", lambda: n.say("응 가져다줘"))
+    on_word("약통을 가져왔어요", lambda: n.say("받았어"))
+    on_word("물도 가져다드릴까요", lambda: n.say("응"))
+    on_word("컵을 가져왔어요", lambda: n.say("고마워"))
+    rep = do(None, 420)
+    return {"M4 약 시간에 먼저 찾아와 약과 물을 챙김": rep.startswith("로봇> 완료") and "약통을 전해 드렸어요" in rep and "물컵도" in rep}
+
+
+def wet(goal, who_at, robot):
+    """시키고, 화장실 안에서 가장 빨랐던 속도를 함께 돌려준다"""
+    setup(robot, who_at)
+    got = {"fast": 0.0}
+
+    def watch():
+        x, y, a, v, w = n.truth()
+        if y > 5.9:
+            got["fast"] = max(got["fast"], abs(v))
+    return do(goal, 200, watch), got
+
+
+def k1():
+    """화장실: 미끄러운 바닥에서 천천히 움직여 들어갔다가 나온다"""
+    out = {}
+    rep, got = wet("화장실로 가 줘", (-5.4, 1.2), LIVING)
+    d = n.dist_to((-1.85, 6.85))
+    slow = any("미끄러워" in r for r in n.all_reports())
+    slips = [e["type"] for e in n.events if e.get("reason") == "SLIP"]
+    print(f"    도착 오차 {d:.2f} m, 화장실에서 가장 빠를 때 {got['fast']:.2f} m/s, 미끄러짐 {slips}")
+    out["K1 화장실로 감: 천천히, 멈추지 않고 도착"] = rep.startswith("로봇> 완료") and d < 0.35 and slow and got["fast"] < 0.2 and "STOP" not in slips
+    n.events.clear()
+    rep = do("거실로 가 줘", 200)
+    slips = [e["type"] for e in n.events if e.get("reason") == "SLIP"]
+    print(f"    돌아서 나오는 동안 미끄러짐 {slips}")
+    out["K1 화장실에서 돌아서 나옴"] = rep.startswith("로봇> 완료") and n.dist_to(LIVING[:2]) < 0.4 and "STOP" not in slips
+    return out
+
+
+def k2():
+    """사람을 화장실까지 안내: 바닥이 미끄럽다고 말하고, 로봇은 안에 들어가지 않는다"""
+    setup((-2.4, 4.4, 0.0), (-3.0, 4.2))
+    on_word("안내할게요", lambda: person("follow"))
+    said = []
+
+    def watch():
+        if not said and any("미끄러" in w for w in words()):
+            said.append(n.truth()[1])
+    rep = do("화장실까지 안내해 줘", 200, watch)
+    gap = math.dist((P["x"], P["y"]), (-1.9, 5.82))
+    print(f"    미끄럽다고 말한 자리 y {said} (문은 5.82), 사람과 문의 거리 {gap:.2f} m, 로봇 {n.truth()[:2]}")
+    return {"K2 화장실 문 앞까지 안내: 미끄럽다고 알리고 밖에서 기다림": rep.startswith("로봇> 완료") and bool(said) and said[0] < 5.6 and n.truth()[1] < 5.6 and gap < 1.5}
+
+
+def m1():
+    """약만 들고 오면 드실 수 없다: 물도 여쭙고 가져온다. 금방 또 달라고 하면 되묻는다"""
+    setup(LIVING, (-2.4, 1.2))
+    on_word("약통을 가져왔어요", lambda: n.say("받았어"))
+    on_word("물도 가져다드릴까요", lambda: n.say("응 가져다줘"))
+    on_word("컵을 가져왔어요", lambda: n.say("고마워"))
+    rep = do("약 가져다줘", 400)
+    print("   ", (log_dir() / "care.json").read_text(encoding="utf-8").replace("\n", " "))
+    n.say("약 먹었어")
+    time.sleep(2)
+    n.say("약통 좀 가져다줘")
+    ask = n.wait_report(prefix=("질문:",), timeout=60) or ""
+    n.say("아니")
+    no = n.wait_report(prefix=("로봇>",), timeout=60) or ""
+    print("   ", ask, "|", no)
+    return {"M1 약을 드린 뒤 물도 가져다드림": rep.startswith("로봇> 완료") and "물컵도 전해" in rep and n.dist_to((P["x"], P["y"])) < 1.3,
+            "M1 약을 또 달라고 하면 되묻고 그만둠": "드셨다고 하셨어요" in ask and "하지 않음" in no}
+
+
+def m2():
+    """주방으로 가던 중에 거실에 있는 사람이 넘어졌다고 한다"""
+    setup((-2.4, 1.2, 3.14), (-3.6, 1.2))
+    time.sleep(3)
+    n.say("주방으로 가 줘")
+    n.wait_moving(0.15)
+    time.sleep(4)
+    t0 = time.time()
+    on_word("이제 괜찮으세요", lambda: n.say("응 이제 괜찮아"))
+    n.say("나 넘어졌어 도와줘")
+    first = n.wait_report(prefix=("말> 괜찮으세요",), timeout=20)
+    sec = time.time() - t0
+    rep = do(None, 200)
+    while "도와드리기" not in rep and "곁에" not in rep and time.time() - t0 < 200:
+        rep = do(None, 200)
+    d = n.dist_to((P["x"], P["y"]))
+    print(f"    {sec:.1f}초 만에 대답, 사람과의 거리 {d:.2f} m, 알림 {[r for r in n.all_reports() if r.startswith('[모의]')]}")
+    return {"M2 넘어졌다는 말: 하던 일을 멈추고 곁으로 감": bool(first) and sec < 5 and rep.startswith("로봇> 완료") and d < 1.3}
+
+
+def m3():
+    """가는 중에 시킨 일은 잊지 않고 마친 뒤에 한다"""
+    setup((-2.4, 1.2, 0.0), (-5.4, 4.0))
+    n.say("현관으로 가 줘")
+    n.wait_moving(0.15)
+    n.say("거실로 가 줘")
+    one = do(None, 200)
+    two = do(None, 200)
+    return {"M3 바쁠 때 부탁한 일을 마친 뒤에 함": "현관" in one and "거실 도착" in two and any("마치고 할게요" in w for w in words()) and n.dist_to(LIVING[:2]) < 0.4}
 
 
 def burn(site, speed, robot, who, text=None):

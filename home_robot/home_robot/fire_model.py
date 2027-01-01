@@ -11,6 +11,8 @@ import math
 
 import numpy as np
 
+from .paths import world_name
+
 T0, H = 22.0, 2.3
 ALPHA = {"slow": 0.00293, "medium": 0.01172, "fast": 0.0469}      # t제곱 화재의 표준 성장 계수 [kW/s^2]
 CAP, SPREAD, MOST = 60.0, 260.0, 1500.0
@@ -20,6 +22,9 @@ RTI = 40.0                           # 센서의 느림 [(m s)^0.5]
 ROOMS = {"living_room": ((-5.84, -0.08), (-0.05, 5.74), (-2.9, 2.8)), "entrance": ((-0.08, 2.33), (-0.05, 0.87), (1.1, 0.4)),
          "bedroom": ((0.08, 2.25), (1.03, 5.74), (1.2, 3.0)), "kitchen": ((2.33, 8.02), (-0.05, 5.74), (5.2, 2.9))}
 DOORS = [("living_room", "entrance", 0.9), ("entrance", "kitchen", 0.9), ("bedroom", "kitchen", 0.45)]        # 섞이는 정도 [kW/K]
+if world_name() == "home":                                    # 마당이 있는 집에만 화장실이 있다
+    ROOMS["bathroom"] = ((-3.42, -0.58), (5.90, 8.07), (-2.0, 7.0))
+    DOORS.append(("living_room", "bathroom", 0.45))
 SITES = {"stove": ("kitchen", 6.45, 5.36, 0.97), "outlet": ("living_room", -0.42, 3.30, 0.48)}               # 불이 나기 쉬운 곳
 SITE_KO = {"stove": "가스레인지", "outlet": "텔레비전 옆 콘센트"}
 NAMES = list(ROOMS)

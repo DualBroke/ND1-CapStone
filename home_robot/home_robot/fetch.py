@@ -9,11 +9,13 @@ robot에 더 필요한 것 (agent_node.RosRobot, fake_robot.FakeRobot)
 import math
 import re
 
-from . import skills
+from . import care, skills
 from .arm_items import KO
+from .hear import ro
+from .when import spoken
 
 WAIT = 60.0           # 물건을 가져가기를 기다리는 시간 [초]
-WORDS = [("cup", r"컵|머그|물잔"), ("medicine", r"약통|약병|약"), ("remote", r"리모[컨콘]")]
+WORDS = [("cup", r"컵|머그|물잔|(?<![가-힣])(물|냉수|생수)(을|도|이랑|하고|한| |$)"), ("medicine", r"약통|약병|약"), ("remote", r"리모[컨콘]")]
 SMALL = (r"물건|뭐|뭘|아무|나한테|저한테|나에게|저에게|나|저|좀|지금|빨리|하나|것|거|를|을|으로|로|에서|에|까지|한테|이랑|랑|하고"
          r"|거실|주방|부엌|침실|안방|방|현관|입구|충전소|가져와|가져다|가져|갖다|갖고|와|다|주세요|줄래|줘|줄|수|있어|할|래|요|[\s?!.,~]")
 
@@ -48,7 +50,7 @@ def load_item(item: str) -> str:
     r, name, detail = skills.robot, KO[item], ""
     st = r.arm_state()
     if st is None:
-        return "실패(NO_ARM): 로봇 팔이 켜져 있지 않다."
+        return "실패(NO_ARM): 로봇 팔이 켜져 있지 않아요."
     hand = st.get("hand")
     if st["tray"] == item:
         return f"성공: {name}이 이미 {'손' if hand else '쟁반'}에 있어요."
@@ -70,7 +72,8 @@ def load_item(item: str) -> str:
                 return back
             continue
         break
-    why = {"NO_ITEM": f"작업대에 {name}이 없어요", "GRASP_FAILED": f"{name}을 집지 못했어요", "PLACE_FAILED": f"{name}을 옮기다가 떨어뜨렸어요" if hand else f"{name}을 쟁반에 제대로 놓지 못했어요",
+    was = care.recent(item, 24, ("given",)) if code == "NO_ITEM" else None
+    why = {"NO_ITEM": f"작업대에 {name}이 없어요" + (f". {spoken(was[0])}에 가져다드렸으니 근처를 찾아봐 주세요" if was else ""), "GRASP_FAILED": f"{name}을 집지 못했어요", "PLACE_FAILED": f"{name}을 옮기다가 떨어뜨렸어요" if hand else f"{name}을 쟁반에 제대로 놓지 못했어요",
            "OUT_OF_REACH": f"팔이 {name}에 닿지 않아요" if hand else "팔이 쟁반에 닿지 않아요", "COLLISION": f"팔이 다른 것({str(detail).split(',')[0]})에 닿아 멈췄어요", "NO_ARM": "로봇 팔이 답하지 않아요",
            "TRAY_MOVED": "싣는 동안 로봇이 움직여 팔을 멈췄어요"}.get(code, detail)
     return f"실패({code}): {why}."
@@ -104,7 +107,7 @@ def bring(place: str) -> str:
     """물건을 들고 place에 있는 사람 앞으로 간다. 사람을 본 적이 있으면 그 사람에게서 0.85 m 떨어진 곳에 선다."""
     r, p = skills.robot, skills.target(place)
     who = r.person_at()
-    if p is None or who is None or math.dist(who, (p["x"], p["y"])) > 2.0:
+    if p is None or who is None or place != "start" and math.dist(who, (p["x"], p["y"])) > 2.0:      # "가져다줘"는 부른 자리가 아니라 그 사람에게 간다
         got = skills.go_to(place)
     else:
         there, code, detail, limit = step_up(who)
@@ -116,6 +119,7 @@ def bring(place: str) -> str:
     return got
 
 
+@skills.listening
 def hand_over(item: str) -> str:
     """가져온 물건을 사람이 가져갈 때까지 기다린다. 손이 있으면 사람 쪽으로 돌아 내민다."""
     r, name = skills.robot, KO[item]
@@ -133,16 +137,51 @@ def hand_over(item: str) -> str:
                 if blocked := skills.stopped():
                     return blocked
         r.arm("offer", item, 15.0)
-    r.tell(f"{name}을 가져왔어요. {'제 손에서' if hand else '쟁반에서'} 가져가시고, 받았어라고 말해 주세요.", ask=True, wait=True)
-    end = r.now() + WAIT
+    where = "제 손에서" if hand else "쟁반에서"
+    dry = " 컵에 물은 없어요." if item == "cup" and not care.conf()["water"]["cup"] else ""
+    r.tell(f"{name}을 가져왔어요.{dry} {where} 가져가시고, 받았어라고 말해 주세요.", ask=True, wait=True)
+    end, again, moved = r.now() + WAIT, r.now() + WAIT / 2, False
     while r.now() < end and r.wait_scan():
         if blocked := skills.stopped():
             return blocked
-        if (heard := r.hear()) and re.search(r"받았|가져갔|고마|감사|^(응|네|어)\b", heard):
+        heard = r.hear() or ""
+        if re.search(r"받았|가져갔|고마|감사|^(응|네|어)\b", heard):
             r.arm("take", item, 15.0 if hand else 5.0)           # 시뮬레이션에는 물건을 집을 손이 없어서, 이 말이 가져가는 동작을 대신한다
+        elif re.search(r"필요 ?없|됐어|괜찮|안 ?(먹|마|받|쓸)|이따|나중|도로|다시 ?갖다 ?놔", heard):
+            r.tell("네, 도로 갖다 놓을게요." if hand else "네, 쟁반에 둘게요.")
+            if hand and (fail := put_back()):
+                return fail
+            return f"성공: 안 받으셔서 {name}을 {'작업대에 도로 갖다 놓았어요' if hand else '쟁반에 두었어요'}."
+        elif hand and not moved and (place := care.place_in(heard)):      # "나 침실에 있어"
+            moved = True
+            r.arm("stow", item, 15.0)
+            r.tell(f"네, {skills.ko(place)}{ro(skills.ko(place))} 갈게요.")
+            if (got := skills.go_to(place)).startswith("실패"):
+                return got
+            return hand_over(item)
+        elif heard:
+            r.later(heard)                       # 다른 부탁이다: 이것을 전해 준 뒤에 한다
         if not r.arm_state()["tray"]:
+            care.write("given", item)
             r.tell("네, 필요하면 또 불러 주세요.")
-            return f"성공: {name}을 전해 주었어요({'손' if hand else '쟁반'}이 빈 것을 확인했다)."
+            return f"성공: {name}을 전해 주었어요({'손' if hand else '쟁반'}이 빈 것을 확인했어요)."
+        if r.now() > again:                      # 못 들었거나 자리를 비웠을 수 있다
+            again = math.inf
+            r.tell(f"{name} 여기 있어요. {where} 가져가세요.{' 다른 방에 계시면 방 이름을 말해 주세요.' if hand else ''}", volume=90, ask=True, wait=True)
     if hand:
         r.arm("stow", item, 15.0)
+        if not put_back():
+            return f"실패(NOT_TAKEN): {name}을 가져왔지만 {WAIT:.0f}초 동안 아무도 가져가지 않아 작업대에 도로 갖다 놓았어요."
     return f"실패(NOT_TAKEN): {name}을 가져왔지만 {WAIT:.0f}초 동안 아무도 가져가지 않았어요. {name}은 {'제가 들고' if hand else '쟁반에 그대로'} 있어요."
+
+
+def received() -> str:
+    """로봇이 들고 있던 물건을 나중에 가져갔다는 말을 들었을 때. 들고 있는 것이 없으면 대답만 한다."""
+    r = skills.robot
+    st = r.arm_state() or {}
+    if item := st.get("tray"):
+        r.arm("take", item, 15.0)
+        if item in KO:
+            care.write("given", item)
+    r.tell("네, 필요하면 또 불러 주세요.")
+    return "성공: 네, 필요하면 또 불러 주세요."

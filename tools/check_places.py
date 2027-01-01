@@ -16,6 +16,9 @@ import yaml
 from scipy import ndimage
 
 ROOT = Path(__file__).resolve().parents[1] / "home_robot"
+sys.path.insert(0, str(ROOT))
+from home_robot.paths import load_places        # noqa: E402
+
 CLEAR = 0.45
 INFLATE = 0.1               # 앞문 옆 우체통 때문에 문 근처 여유가 0.27 m뿐이다
 START = (-2.0, -0.5)
@@ -58,7 +61,7 @@ def main():
                 reach[n] = True
                 q.append(n)
 
-    d = yaml.safe_load(open(ROOT / "config/places.yaml", encoding="utf-8"))
+    d = load_places(ROOT / "config/places.yaml", sys.argv[1] if len(sys.argv) > 1 else "house")
     points = [(f"place {k}", v["x"], v["y"]) for k, v in d["places"].items()]
     points += [(f"via {k}", v["x"], v["y"]) for k, v in (d.get("via") or {}).items()]
     for name, pts in (d.get("routes") or {}).items():

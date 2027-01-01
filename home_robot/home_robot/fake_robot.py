@@ -167,6 +167,12 @@ class FakeRobot:
         self.pass_time(3.0 if wait else 0.0)
         print(f"  말({volume})> {text}")
 
+    def enough(self):
+        pass
+
+    def later(self, text):
+        self.told.append((round(self.t, 1), 0, "나중에: " + text))
+
     def hear(self):
         for k in sorted(self.replies):
             if k <= self.t:
@@ -187,7 +193,8 @@ class FakeRobot:
         return []
 
     def path(self, a, b):
-        return [a, b]
+        n = max(1, int(math.dist(a, b) / 0.05))
+        return [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(n + 1)]
 
     def clearance(self):
         return {"앞": 2.0, "오른쪽": 0.6, "뒤": 9.0, "왼쪽": 1.2}

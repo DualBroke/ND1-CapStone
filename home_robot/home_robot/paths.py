@@ -7,6 +7,8 @@ colcon build --symlink-install 이면 이 파일의 실제 위치는 캡스톤/h
 import os
 from pathlib import Path
 
+import yaml
+
 PKG_ROOT = Path(__file__).resolve().parents[1]
 SIM_CACHE = Path(os.environ.get("HOME_ROBOT_SIM_CACHE", Path.home() / ".cache" / "home_robot_sim"))
 
@@ -29,6 +31,14 @@ def robot_name() -> str:
     """지금 쓰는 로봇: burger, go2, human. 시뮬레이션을 켤 때 적어 둔다."""
     f = SIM_CACHE / "robot.txt"
     return os.environ.get("ROBOT") or (f.read_text().strip() if f.exists() else "burger")
+
+
+def load_places(path=None, world=None) -> dict:
+    """places.yaml. 지금 쓰는 집에만 있는 곳(worlds)을 더해 돌려준다"""
+    d = yaml.safe_load(Path(path or config_dir() / "places.yaml").read_text(encoding="utf-8"))
+    for group, more in ((d.pop("worlds", None) or {}).get(world or world_name()) or {}).items():
+        d[group] = {**(d.get(group) or {}), **more}
+    return d
 
 
 def map_yaml(name=None) -> Path:

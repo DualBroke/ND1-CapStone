@@ -10,6 +10,7 @@ world_sdf(): 월드 사본 + /gazebo/set_entity_state (시나리오마다 로봇
 box_sdf(), patch_sdf(): 돌발 장애물 상자, 미끄러운 바닥 판
 """
 import os
+import re
 import shutil
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -98,6 +99,8 @@ def use_world(name, robot="burger"):
         old = os.environ.get("GAZEBO_MODEL_PATH", "").split(os.pathsep)
         os.environ["GAZEBO_MODEL_PATH"] = os.pathsep.join(dict.fromkeys(filter(None, [*old, str(worlds), str(FURNITURE)])))
         text = world_sdf(worlds / "home.world")
+        if mu := os.environ.get("CAPSTONE_WET_MU"):                 # 화장실 바닥의 마찰을 바꿔 보는 실험용
+            text = re.sub(r'(<collision name="wet">.*?<mu>)[^<]*(</mu><mu2>)[^<]*', rf"\g<1>{float(mu)}\g<2>{float(mu)}", text, flags=re.S)
     elif name == "house":
         text = world_sdf()
     else:

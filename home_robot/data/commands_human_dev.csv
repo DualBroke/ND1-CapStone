@@ -31,7 +31,7 @@ text,intent,variant,expected,decision
 침실에 약통 좀 가져다 놔 줘,FETCH,,fetch:bedroom,execute
 신문 좀 가져다줘,FETCH,,,refuse
 내일 아침 6시 반에 깨워 줄래?,WAKE,,wake:none,execute
-"30분만 잘게, 그때 깨워 줘",WAKE,,wake:none,execute
+"30분만 잘게, 그때 깨워 줘",WAKE,,wake:none;sleep:none,execute
 아침에 깨워 줘,WAKE,,wake:none,ask
 알람 취소해 줘,WAKE,,cancel_wake:none,execute
 오늘 뭐 해야 돼?,BRIEF,,brief:none,execute
