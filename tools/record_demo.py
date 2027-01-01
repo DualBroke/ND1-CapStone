@@ -68,7 +68,7 @@ class Recorder:
         t = m.data
         if not self.cut:
             self.mark("  " + t[:70])
-        if t.startswith(("로봇> ", "질문: ", "[안전]", "앞에 장애물", "장애물이 비켰다", "계획: ")):
+        if t.startswith(("로봇> ", "질문: ", "[안전]", "앞에 장애물", "장애물이 비켰어요", "계획: ")):
             self.add("안전" if t.startswith("[안전]") else "로봇", t.replace("로봇> ", "").replace("[안전] ", ""))
 
     def follow(self):

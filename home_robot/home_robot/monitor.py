@@ -48,6 +48,11 @@ COLS = {                        # 화면과 CSV가 같이 쓰는 이름 -> CSV �
     "llm": "LLM 응답 시간 [s]", "tok": "LLM 토큰 수"}
 
 
+def why(e):
+    """정지나 감속의 까닭. 기억해 둔 가구면 그 이름"""
+    return f"{e['what']} 가까이" if e.get("what") else REASON.get(e.get("reason"), (e.get("reason", ""),))[0]
+
+
 def stamp(m):
     return m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
 
@@ -170,7 +175,7 @@ class Monitor(Node):
 
     def on_event(self, m):
         e = json.loads(m.data)
-        what = "정지 풀림" if e["type"] == "RESUME" else REASON.get(e.get("reason"), (e.get("reason", ""),))[0]
+        what = "정지 풀림" if e["type"] == "RESUME" else why(e)
         with self.lock:
             self.events.append({"t": e["time"], "kind": "safety", "level": e["type"], "text": what})
             self.pending.append(f"{e['type']} {what}")
@@ -210,7 +215,7 @@ class Monitor(Node):
             "slip": slip and slip[1], "limit": slip and slip[2],
             "x": real and real[0], "y": real and real[1], "yaw": real and real[2], "ex": est and est[0], "ey": est and est[1],
             "px": person and person[1], "py": person and person[2], "level": self.level["level"],
-            "why": REASON.get(self.level["reason"], (self.level["reason"],))[0], "hit": hit and hit[1], "hitlim": hit and hit[2], "llm": llm[0], "tok": llm[1]}
+            "why": why(self.level), "hit": hit and hit[1], "hitlim": hit and hit[2], "llm": llm[0], "tok": llm[1]}
         with self.lock:
             self.first += len(self.rows) == self.rows.maxlen
             done, self.pending = self.pending, []

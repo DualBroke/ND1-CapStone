@@ -218,7 +218,7 @@ class Arm:
             raise ArmError("OUT_OF_REACH", f"쟁반까지 {r:.2f} m")
         half, up, p = ITEMS[item]["size"][-1], np.array([0, 0, UP]), self.where(item)
         if abs(p[2] - half) > 0.01 or abs(p[0]) > COUNTER[0] or abs(p[1]) > COUNTER[1]:
-            raise ArmError("NO_ITEM", "작업대에 없다")
+            raise ArmError("NO_ITEM", "작업대에 없어요")
         self.end, self.target = self.data.time + 40, item
         try:
             p = self.seen(item) + [0, 0, ITEMS[item]["grasp"]]
@@ -234,7 +234,7 @@ class Arm:
                 if self.where(item)[2] > half + UP * 0.6:
                     break
                 if k == 2:
-                    raise ArmError("GRASP_FAILED", "세 번 놓쳤다")
+                    raise ArmError("GRASP_FAILED", "세 번 놓쳤어요")
                 self.grip(True)
                 p = self.seen(item) + [0, 0, ITEMS[item]["grasp"]]
             drop = np.array([*tray, TRAY_Z - STATION[2] + half + ITEMS[item]["grasp"] + 0.004])
@@ -246,7 +246,7 @@ class Arm:
             self.wait(1.4, HOME)
             q, t = self.where(item), self.where("tray")
             if math.hypot(*(q - t)[:2]) > TRAY_R - 0.02 or abs(q[2] - t[2] - half) > 0.01:
-                raise ArmError("PLACE_FAILED", "쟁반 위에 놓이지 않았다")
+                raise ArmError("PLACE_FAILED", "쟁반 위에 놓이지 않았어요")
             self.on_tray = item
         except ArmError:
             self.target = None

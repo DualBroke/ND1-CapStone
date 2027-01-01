@@ -38,7 +38,7 @@ def put_back() -> str:
     if (got := skills.go_to("extinguisher" if st["tray"] == "extinguisher" else "counter")).startswith("실패"):
         return got
     code, detail = r.arm("place", st["tray"], 60.0)
-    return "" if code == "OK" else f"실패({code}): 들고 있던 {KO[st['tray']]}을 내려놓지 못했다({detail})."
+    return "" if code == "OK" else f"실패({code}): 들고 있던 {KO[st['tray']]}을 내려놓지 못했어요({detail})."
 
 
 def load_item(item: str) -> str:
@@ -51,16 +51,16 @@ def load_item(item: str) -> str:
         return "실패(NO_ARM): 로봇 팔이 켜져 있지 않다."
     hand = st.get("hand")
     if st["tray"] == item:
-        return f"성공: {name}이 이미 {'손' if hand else '쟁반'}에 있다."
+        return f"성공: {name}이 이미 {'손' if hand else '쟁반'}에 있어요."
     if st["tray"] and hand and (fail := put_back()):
         return fail
     st = r.arm_state()
     if st["tray"]:
-        return f"실패(TRAY_FULL): 쟁반에 {KO[st['tray']]}이 있어 더 실을 수 없다. 먼저 가져가야 한다."
+        return f"실패(TRAY_FULL): 쟁반에 {KO[st['tray']]}이 있어 더 실을 수 없어요. 먼저 가져가야 해요."
     for k in range(3 if hand else 2):
         code, detail = r.arm("load", item, 90.0)
         if code == "OK":
-            return f"성공: {name}을 집어 들었다." if hand else f"성공: {name}을 쟁반에 실었다."
+            return f"성공: {name}을 집어 들었어요." if hand else f"성공: {name}을 쟁반에 실었어요."
         if blocked := skills.stopped():
             return blocked
         if hand and k < 2 and restand(code, detail):
@@ -70,10 +70,10 @@ def load_item(item: str) -> str:
                 return back
             continue
         break
-    why = {"NO_ITEM": f"작업대에 {name}이 없다", "GRASP_FAILED": f"{name}을 집지 못했다", "PLACE_FAILED": f"{name}을 옮기다가 떨어뜨렸다" if hand else f"{name}을 쟁반에 제대로 놓지 못했다",
-           "OUT_OF_REACH": f"팔이 {name}에 닿지 않는다" if hand else "팔이 쟁반에 닿지 않는다", "COLLISION": f"팔이 다른 것({str(detail).split(',')[0]})에 닿아 멈췄다", "NO_ARM": "로봇 팔이 답하지 않는다",
-           "TRAY_MOVED": "싣는 동안 로봇이 움직여 팔을 멈췄다"}.get(code, detail)
-    return f"실패({code}): {why}. 사용자에게 알린다."
+    why = {"NO_ITEM": f"작업대에 {name}이 없어요", "GRASP_FAILED": f"{name}을 집지 못했어요", "PLACE_FAILED": f"{name}을 옮기다가 떨어뜨렸어요" if hand else f"{name}을 쟁반에 제대로 놓지 못했어요",
+           "OUT_OF_REACH": f"팔이 {name}에 닿지 않아요" if hand else "팔이 쟁반에 닿지 않아요", "COLLISION": f"팔이 다른 것({str(detail).split(',')[0]})에 닿아 멈췄어요", "NO_ARM": "로봇 팔이 답하지 않아요",
+           "TRAY_MOVED": "싣는 동안 로봇이 움직여 팔을 멈췄어요"}.get(code, detail)
+    return f"실패({code}): {why}."
 
 
 def restand(code, detail):
@@ -109,10 +109,10 @@ def bring(place: str) -> str:
     else:
         there, code, detail, limit = step_up(who)
         if there:
-            return "성공: 부르신 분 앞에 도착했다."
+            return "성공: 부르신 분 앞에 도착했어요."
         got = skills.nav_failure(code, detail, place, limit)
     if any(c in got for c in ("(OBSTACLE_STOP)", "(PERSON_BLOCKS)")) and any(q[2] and math.dist(q[:2], r.pose()[:2]) < 1.3 for q in r.people()):
-        return "성공: 길 앞에서 사람을 만났다."        # 마중 나온 사람 앞에서 멈춘 것이다
+        return "성공: 길 앞에서 사람을 만났어요."        # 마중 나온 사람 앞에서 멈춘 것이다
     return got
 
 
@@ -120,7 +120,7 @@ def hand_over(item: str) -> str:
     """가져온 물건을 사람이 가져갈 때까지 기다린다. 손이 있으면 사람 쪽으로 돌아 내민다."""
     r, name = skills.robot, KO[item]
     if (st := r.arm_state()) is None or st["tray"] != item:
-        return f"실패(DROPPED): 도착했지만 {'손' if st and st.get('hand') else '쟁반'}에 {name}이 없다."
+        return f"실패(DROPPED): 도착했지만 {'손' if st and st.get('hand') else '쟁반'}에 {name}이 없어요."
     hand = st.get("hand")
     if hand:
         who = [p for p in r.people() if p[2] and math.dist(p[:2], r.pose()[:2]) < 2.5]
@@ -142,7 +142,7 @@ def hand_over(item: str) -> str:
             r.arm("take", item, 15.0 if hand else 5.0)           # 시뮬레이션에는 물건을 집을 손이 없어서, 이 말이 가져가는 동작을 대신한다
         if not r.arm_state()["tray"]:
             r.tell("네, 필요하면 또 불러 주세요.")
-            return f"성공: {name}을 전해 주었다({'손' if hand else '쟁반'}이 빈 것을 확인했다)."
+            return f"성공: {name}을 전해 주었어요({'손' if hand else '쟁반'}이 빈 것을 확인했다)."
     if hand:
         r.arm("stow", item, 15.0)
-    return f"실패(NOT_TAKEN): {name}을 가져왔지만 {WAIT:.0f}초 동안 아무도 가져가지 않았다. {name}은 {'제가 들고' if hand else '쟁반에 그대로'} 있다."
+    return f"실패(NOT_TAKEN): {name}을 가져왔지만 {WAIT:.0f}초 동안 아무도 가져가지 않았어요. {name}은 {'제가 들고' if hand else '쟁반에 그대로'} 있어요."

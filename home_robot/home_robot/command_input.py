@@ -53,9 +53,9 @@ class CommandInput(Node):
         print("마이크를 준비하는 중...")
         self.voice = Voice(self.on_voice)
         if self.voice.start():
-            print("마이크 준비됨. Enter를 누르고 말하세요. \"멈춰\"는 Enter 없이도 듣습니다.")
+            print("마이크 준비됨. Enter를 누르고 말하세요. \"멈춰\"는 Enter 없이도 들어요.")
         else:
-            print(f"[마이크] {self.voice.error}\n키보드로는 계속 쓸 수 있습니다.")
+            print(f"[마이크] {self.voice.error}\n키보드로는 계속 쓸 수 있어요.")
             self.voice = None
 
     def on_speaking(self, msg):
@@ -89,7 +89,7 @@ class CommandInput(Node):
             self.show(f"[들은 말] {text}{hint}\n  '{best}'가 맞나요? 맞으면 Enter, 아니면 다시 말하거나 입력하세요.")
         else:
             self.guess = ""
-            self.show(f"[들은 말] {text}{hint}\n  못 알아들었습니다. 다시 말해 주세요. (듣고 있습니다)")
+            self.show(f"[들은 말] {text}{hint}\n  못 알아들었어요. 다시 말해 주세요. (듣고 있어요)")
 
     def show(self, line):
         print(f"\r{line}\n명령> ", end="", flush=True)
@@ -134,7 +134,7 @@ def main():
             try:
                 text = input("명령> ").strip()
             except UnicodeDecodeError:  # 글자가 깨져 들어와도 프로그램은 끝나지 않는다
-                print("글자가 깨져서 읽지 못했습니다. 다시 입력해 주세요.")
+                print("글자가 깨져서 읽지 못했어요. 다시 입력해 주세요.")
                 continue
             if text == "끝":
                 break
@@ -142,7 +142,7 @@ def main():
                 node.send(text)
             elif node.voice and not node.confirm():
                 node.asked, node.answering = time.time(), False
-                print("듣고 있습니다. 말하세요.")
+                print("듣고 있어요. 말하세요.")
     except (KeyboardInterrupt, EOFError):
         pass
     rclpy.try_shutdown()

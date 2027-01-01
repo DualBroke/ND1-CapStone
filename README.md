@@ -61,7 +61,7 @@ ND1 캡스톤 디자인 · ROS2 Humble, Gazebo, Nav2, MuJoCo, 인터넷 없이 P
 | 입력 | 센서 | LiDAR `/scan`, IMU `/imu`, 바퀴 `/odom`. 사람형은 머리 깊이·열화상 센서와 방 온도도 |
 | 중간 | 이해한 지시 | JSON. 예: `{"steps": [["go_to", "kitchen"]], "missing": [], "feasible": true}` |
 | 출력 | 움직임 | Nav2 이동 목표, `/cmd_vel`, 팔의 동작 |
-| 출력 | 보고 | 한국어 문장 `/robot/report`와 음성. 예: `완료: 주방 도착을 확인했다.` |
+| 출력 | 보고 | 한국어 문장 `/robot/report`와 음성. 예: `완료: 주방 도착을 확인했어요.` |
 | 출력 | 안전 상태 | JSON `/safety/state`: NORMAL, CAUTION, STOP, FAULT |
 | 출력 | 기록 | `logs/run.jsonl` ([예시](results/실행기록_예시.jsonl)) |
 

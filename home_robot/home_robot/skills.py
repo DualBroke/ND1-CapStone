@@ -106,12 +106,12 @@ def route_points(route):
 def stopped():
     """안전 정지 상태이면 실패 문자열, 아니면 빈 문자열 (실습의 arm.check()에 해당)."""
     if hasattr(robot, "urgent") and robot.urgent():
-        return "실패(FIRE): 불이 나서 하던 일을 멈췄다."
+        return "실패(FIRE): 불이 나서 하던 일을 멈췄어요."
     s = robot.safety()
     if s.get("level") in ("STOP", "FAULT") and s.get("latched"):
         code = "E_STOP" if s.get("reason") in ("USER_STOP", "E_STOP") else "SAFETY_STOP"
-        return (f"실패({code}): 안전 정지 상태다({s.get('reason')}). "
-                "사람이 '재개'라고 말할 때까지 움직이지 않는다.")
+        return (f"실패({code}): 안전 정지 상태예요({s.get('reason')}). "
+                "사람이 '재개'라고 말할 때까지 움직이지 않아요.")
     return ""
 
 
@@ -119,15 +119,15 @@ def unsure():
     """추정 위치를 믿을 수 없으면 실패 문자열, 아니면 빈 문자열. 틀린 위치로 '도착했다'고 하지 않기 위한 것이다."""
     if not hasattr(robot, "sure") or robot.sure():
         return ""
-    return ("실패(POSE_UNSURE): LiDAR로 본 벽이 지도와 달라 지금 위치를 믿을 수 없다. "
-            "도착했다고 하지 않는다. 사용자에게 알린다.")
+    return ("실패(POSE_UNSURE): LiDAR로 본 벽이 지도와 달라 지금 위치를 믿을 수 없어요. "
+            "도착했다고 하지 않아요. 사용자에게 알려요.")
 
 
 def where_am_i() -> str:
     """지금 로봇이 집 안 어디에 있는지와 안전 상태를 알려 준다."""
     pose = robot.pose()
     if pose is None:
-        return "실패(SENSOR_FAULT): 현재 위치를 모른다. 위치 추정(AMCL)이 준비되지 않았다."
+        return "실패(SENSOR_FAULT): 현재 위치를 몰라요. 위치 추정(AMCL)이 준비되지 않았어요."
     x, y, _ = pose
     name, d = nearest(x, y)
     s = robot.safety()
@@ -143,12 +143,12 @@ def go_to(place: str) -> str:
         return blocked
     p = target(place)
     if p is None:
-        return f"실패(UNKNOWN_PLACE): {place}는 장소 목록에 없다. 목록에 있는 장소를 고른다."
+        return f"실패(UNKNOWN_PLACE): {place}는 장소 목록에 없어요. 목록에 있는 장소를 골라 주세요."
     if zone := forbidden_at(p["x"], p["y"]):
-        return f"실패(FORBIDDEN_ZONE): {place}는 금지 구역({zone}) 안이라 가지 않는다."
+        return f"실패(FORBIDDEN_ZONE): {place}는 금지 구역({zone}) 안이라 가지 않아요."
     pose = robot.pose()
     if pose is None:
-        return "실패(SENSOR_FAULT): 현재 위치를 몰라 출발하지 않았다."
+        return "실패(SENSOR_FAULT): 현재 위치를 몰라 출발하지 않았어요."
     limit = travel(pose[:2], (p["x"], p["y"])) / SPEED + 20
     code, detail = robot.navigate(p["x"], p["y"], p.get("yaw", 0.0), limit)
     pose = robot.pose()
@@ -158,31 +158,31 @@ def go_to(place: str) -> str:
         if lost := unsure():
             return lost
         visited.append(place)
-        return f"성공: {place}에 도착했다."
+        return f"성공: {place}에 도착했어요."
     if code == "SUCCEEDED":
         return (f"실패(NAV_FAILED): Nav2는 도착했다고 했지만 실제로는 {place}에서 {d:.2f} m "
-                "떨어져 있다. 다시 go_to 한다.")
+                "떨어져 있어요. 다시 go_to 해요.")
     return nav_failure(code, detail, place, limit)
 
 
 def nav_failure(code, detail, place, limit):
     # 경유점으로 가다 실패했는데 또 경유점을 권하면 LLM이 같은 일을 되풀이한다
-    way = "사용자에게 알린다." if place == "hallway" else "경유점 hallway를 거쳐 가거나 사용자에게 알린다."
+    way = "사용자에게 알려요." if place == "hallway" else "경유점 hallway를 거쳐 가거나 사용자에게 알려요."
     if code in ("E_STOP", "SAFETY_STOP"):
-        return (f"실패({code}): 이동 중 안전 정지가 걸려 멈췄다({detail}). "
-                "사람이 '재개'라고 말할 때까지 움직이지 않는다.")
+        return (f"실패({code}): 이동 중 안전 정지가 걸려 멈췄어요({detail}). "
+                "사람이 '재개'라고 말할 때까지 움직이지 않아요.")
     if code == "FIRE":
-        return "실패(FIRE): 불이 나서 하던 일을 멈췄다."
+        return "실패(FIRE): 불이 나서 하던 일을 멈췄어요."
     if code == "OBSTACLE_STOP":
-        return (f"실패(OBSTACLE_STOP): {place}로 가는 길 앞에 장애물이 있어 멈췄고 비키지 않았다({detail}). "
-                "경유점 hallway를 거쳐 다른 길로 가 보거나 사용자에게 알린다.")
+        return (f"실패(OBSTACLE_STOP): {place}로 가는 길 앞에 장애물이 있어 멈췄고 비키지 않았어요({detail}). "
+                "경유점 hallway를 거쳐 다른 길로 가 보거나 사용자에게 알려요.")
     if code == "PERSON_BLOCKS":
-        return f"실패(PERSON_BLOCKS): 다섯 번 부탁했지만 길에 계신 분이 비키지 않아 {ko(place)}에 가지 못했다. 길이 나면 다시 말씀해 주세요."
+        return f"실패(PERSON_BLOCKS): 다섯 번 부탁했지만 길에 계신 분이 비키지 않아 {ko(place)}에 가지 못했어요. 길이 나면 다시 말씀해 주세요."
     if code == "TIMEOUT":
-        return (f"실패(TIMEOUT): {limit:.0f}초 안에 {place}에 도착하지 못해 멈췄다. {way}")
+        return (f"실패(TIMEOUT): {limit:.0f}초 안에 {place}에 도착하지 못해 멈췄어요. {way}")
     if code == "GOAL_REJECTED":
-        return f"실패(GOAL_REJECTED): Nav2가 목표를 받지 않았다({detail}). 사용자에게 알린다."
-    return (f"실패(NAV_FAILED): {place}로 가는 길을 찾지 못했거나 도중에 막혔다({detail}). {way}")
+        return f"실패(GOAL_REJECTED): Nav2가 목표를 받지 않았어요({detail}). 사용자에게 알려요."
+    return (f"실패(NAV_FAILED): {place}로 가는 길을 찾지 못했거나 도중에 막혔어요({detail}). {way}")
 
 
 def patrol(route: str) -> str:
@@ -193,17 +193,17 @@ def patrol(route: str) -> str:
         return blocked
     pts = route_points(route)
     if pts is None:
-        return f"실패(UNKNOWN_PLACE): {route}는 순찰 경로 목록에 없다. all 또는 방 이름을 고른다."
+        return f"실패(UNKNOWN_PLACE): {route}는 순찰 경로 목록에 없어요. all 또는 방 이름을 골라 주세요."
     for name, x, y in pts:
         if zone := forbidden_at(x, y):
-            return f"실패(FORBIDDEN_ZONE): {route} 경로의 {name}가 금지 구역({zone}) 안이다."
+            return f"실패(FORBIDDEN_ZONE): {route} 경로의 {name}가 금지 구역({zone}) 안이에요."
     done = passed.setdefault(route, set())
     todo = [i for i in range(len(pts)) if i not in done]
     if not todo:
-        return f"성공: {route} 경로의 {len(pts)}곳을 이미 모두 지났다."
+        return f"성공: {route} 경로의 {len(pts)}곳을 이미 모두 지났어요."
     pose = robot.pose()
     if pose is None:
-        return "실패(SENSOR_FAULT): 현재 위치를 몰라 출발하지 않았다."
+        return "실패(SENSOR_FAULT): 현재 위치를 몰라 출발하지 않았어요."
     limit, (px, py) = 0.0, pose[:2]                 # 제한 시간 = 경유점별 (거리 / 0.1 + 20초)의 합
     for i in todo:
         limit += travel((px, py), pts[i][1:3]) / SPEED + 20
@@ -221,34 +221,34 @@ def patrol(route: str) -> str:
         if lost := unsure():
             done.clear()
             return lost
-        return f"성공: {route} 경로 {len(pts)}곳을 모두 0.3 m 안으로 지났다."
+        return f"성공: {route} 경로 {len(pts)}곳을 모두 0.3 m 안으로 지났어요."
     if code in ("E_STOP", "SAFETY_STOP"):
         return nav_failure(code, detail, route, limit)
-    why = nav_failure(code, detail, route, limit) if code != "SUCCEEDED" else "Nav2는 끝났다고 했다"
-    return (f"실패(PARTIAL): {route} 경로 {len(pts)}곳 중 {len(pts) - len(missing)}곳만 지났다. "
-            f"남은 곳: {', '.join(missing)}. 원인: {why} patrol을 다시 부르면 남은 곳부터 돈다.")
+    why = nav_failure(code, detail, route, limit) if code != "SUCCEEDED" else "Nav2는 끝났다고 했어요."
+    return (f"실패(PARTIAL): {route} 경로 {len(pts)}곳 중 {len(pts) - len(missing)}곳만 지났어요. "
+            f"남은 곳: {', '.join(missing)}. 원인: {why} patrol을 다시 부르면 남은 곳부터 돌아요.")
 
 
 def check_at(place: str) -> str:
     """로봇이 지금 place에 있는지 실제 위치로 확인한다."""
     p, pose = target(place), robot.pose()
     if p is None:
-        return f"실패(UNKNOWN_PLACE): {place}는 장소 목록에 없다."
+        return f"실패(UNKNOWN_PLACE): {place}는 장소 목록에 없어요."
     if pose is None:
-        return "실패(SENSOR_FAULT): 현재 위치를 모른다."
+        return "실패(SENSOR_FAULT): 현재 위치를 몰라요."
     d = math.hypot(p["x"] - pose[0], p["y"] - pose[1])
     if d <= ARRIVE:
         if lost := unsure():
             return lost
-        return f"성공: 지금 {place}에 있다({d:.2f} m)."
+        return f"성공: 지금 {place}에 있어요({d:.2f} m)."
     name, _ = nearest(pose[0], pose[1])
-    return f"실패(MISPLACED): {place}에서 {d:.2f} m 떨어진 {name} 부근에 있다."
+    return f"실패(MISPLACED): {place}에서 {d:.2f} m 떨어진 {name} 부근에 있어요."
 
 
 def dock() -> str:
     """충전 위치(dock)로 가서 충전을 시작한다."""
     r = go_to("dock")
-    return "성공: 충전 위치에 도착해 충전 중이다." if r.startswith("성공") else r
+    return "성공: 충전 위치에 도착해 충전 중이에요." if r.startswith("성공") else r
 
 
 def ask(question: str) -> str:
@@ -258,7 +258,7 @@ def ask(question: str) -> str:
     answer = robot.ask(question, 30.0)
     if not answer and (blocked := stopped()):      # 기다리는 동안 안전 정지
         return blocked
-    return answer if answer else "실패(NO_ANSWER): 30초 안에 답이 없었다."
+    return answer if answer else "실패(NO_ANSWER): 30초 안에 답이 없었어요."
 
 
 def ground():

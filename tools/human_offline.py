@@ -118,7 +118,7 @@ real = rehearse.blaze
 rehearse.blaze = lambda *a, **k: {**(b := real(*a, **k)), "pick": "fight"}      # 불부터 끄기로 정한 경우
 bot, f, found, out = burn("outlet", "medium", (1.2, 3.2))
 rehearse.blaze = real
-check("불을 끈 뒤 사람을 데리고 나감", out.startswith("완료") and "밖으로 데리고 나갔다" in out and math.dist(bot.person(0), P["outside"]) < 1.0, out)
+check("불을 끈 뒤 사람을 데리고 나감", out.startswith("완료") and "밖으로 데리고 나갔어요" in out and math.dist(bot.person(0), P["outside"]) < 1.0, out)
 bot, back = FakeRobot(*P["counter"], hand=True), []
 arm, bot.back_off = bot.arm, back.append
 bot.creep = lambda d: back.append(-d)

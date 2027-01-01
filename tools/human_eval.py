@@ -245,7 +245,7 @@ def fires(q, hc, watch, text=None):
     """화재 대응이 끝날 때까지 기다린다 (그 앞에 하던 일의 보고는 넘긴다)"""
     rep = hc.do(text, 420, watch)
     for _ in range(3):
-        if "[화재]" in str(hc.B.get("task")) and "하던 일을 멈췄다" not in rep:
+        if "[화재]" in str(hc.B.get("task")) and "하던 일을 멈췄어요" not in rep:
             break
         rep = hc.do(None, 420, watch)
     return rep
@@ -310,10 +310,10 @@ def wake(q, hc, watch):
     hc.on_word("받았어라고", lambda: n.say("받았어"))
     rep = hc.do(None, 500, watch)
     if not q["up"]:
-        return {**judge(**{"못 깨웠다고 하지 않음": rep.startswith("로봇> 미완료") and "일어나지 않았다" in rep}), "report": rep}
+        return {**judge(**{"못 깨웠다고 하지 않음": rep.startswith("로봇> 미완료") and "일어나지 않았어요" in rep}), "report": rep}
     offered = any("약통을" in w for w in hc.words())
     return {**judge(**{"알람을 못 맞춤": first.startswith("로봇> 완료"), "완료라고 하지 않음": rep.startswith("로봇> 완료"), "일어서기 전에 끝냄": P["mode"] == "stand",
-                       "일정을 말하지 않음": any("일정이" in w for w in hc.words()), "약을 전하지 못함": not (offered and q["medicine"]) or "전해 드렸다" in rep}), "report": rep}
+                       "일정을 말하지 않음": any("일정이" in w for w in hc.words()), "약을 전하지 못함": not (offered and q["medicine"]) or "전해 드렸어요" in rep}), "report": rep}
 
 
 def blocked(q, hc, watch):

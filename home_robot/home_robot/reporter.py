@@ -1,7 +1,7 @@
 """보고 노드: 안전 사건(/safety/event)을 사람이 읽는 문장으로 바꾸고 기록한다. (설계안 4.5)
 
 - 문장은 템플릿으로 만든다 (LLM을 쓰지 않는다. 안전 보고가 틀리면 안 되므로).
-    예) [10:03:12] 거실 부근에서 근접 장애물(전방 0.27 m)을 감지해 정지했습니다.
+    예) [10:03:12] 거실 부근에서 근접 장애물(전방 0.27 m)을 감지해 정지했어요.
 - /robot/report 로 내보내고, logs/run.jsonl 에 stage "safety"로 한 줄 남긴다.
 - 마지막 사건 문장을 /safety/last (래치)로 내보낸다. 에이전트가 상태 보고에 붙인다.
 """
@@ -38,19 +38,21 @@ def sentence(e, where):
     what, unit = REASON.get(e.get("reason", ""), (e.get("reason", "알 수 없는 원인"), ""))
     v = e.get("value")
     detail = f"({unit.format(v=v)})" if unit and isinstance(v, (int, float)) else ""
-    kind = e.get("type")
+    kind, known = e.get("type"), e.get("what")            # known: 기억해 둔 가구(침대 등)
+    if known and kind in ("STOP", "CAUTION"):
+        return f"[{t}] {where}에서 {known}{detail} " + ("바로 앞이라 멈췄어요. 잠시 뒤 다른 길을 찾을게요." if kind == "STOP" else "가까이 와서 속도를 줄였어요.")
     if kind == "STOP":
-        tail = ("정지했습니다. '재개'라고 말하면 정지가 풀립니다. 하던 일은 이어서 하지 않으니 명령을 다시 말해 주세요." if e.get("latched")
-                else "정지했습니다. 장애물이 비키면 스스로 다시 출발합니다.")
+        tail = ("정지했어요. '재개'라고 말하면 정지가 풀려요. 하던 일은 이어서 하지 않으니 명령을 다시 말해 주세요." if e.get("latched")
+                else "정지했어요. 장애물이 비키면 스스로 다시 출발할게요.")
         return f"[{t}] {where}에서 {what}{detail}을 감지해 {tail}"
     if kind == "FAULT":
-        return f"[{t}] {where}에서 {what}{detail}이 생겨 정지했습니다. 센서를 확인한 뒤 '재개'라고 말해 주세요."
+        return f"[{t}] {where}에서 {what}{detail}이 생겨 정지했어요. 센서를 확인한 뒤 '재개'라고 말해 주세요."
     if kind == "CAUTION":
-        return f"[{t}] {where}에서 {what}{detail}을 감지해 속도를 줄였습니다."
+        return f"[{t}] {where}에서 {what}{detail}을 감지해 속도를 줄였어요."
     if kind == "RESUME":
-        how = {"user": "사용자의 '재개'로", "clear": "장애물이 비켜",
-               "timeout": "장애물이 비키지 않아 다른 길을 찾도록"}.get(e.get("resumed"), "")
-        return f"[{t}] {where}에서 {how} 정지를 풀었습니다."
+        how = {"user": "사용자의 '재개'로", "clear": f"{known}에서 멀어져" if known else "장애물이 비켜",
+               "timeout": f"{known} 쪽을 피해 다른 길을 찾도록" if known else "장애물이 비키지 않아 다른 길을 찾도록"}.get(e.get("resumed"), "")
+        return f"[{t}] {where}에서 {how} 정지를 풀었어요."
     return f"[{t}] {where}에서 {kind} {what}"
 
 

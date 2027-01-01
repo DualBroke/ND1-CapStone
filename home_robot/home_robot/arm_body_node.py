@@ -111,7 +111,7 @@ class BodyArmNode(Node):
         if self.safety.get("latched") and self.safety.get("level") in ("STOP", "FAULT"):
             raise ab.ArmError("E_STOP", str(self.safety.get("reason")))
         if self.fixed and math.dist(self.fixed[:2], self.robot[:2]) > 0.02:
-            raise ab.ArmError("TRAY_MOVED", "집는 동안 로봇이 움직였다")
+            raise ab.ArmError("TRAY_MOVED", "집는 동안 로봇이 움직였어요")
         late = time.time() - self.t0 - (arm.data.time - self.s0)
         if late < 0:
             time.sleep(-late)
@@ -197,7 +197,7 @@ def fill(pose, p, q):
 def main():
     rclpy.init()
     if not am.ready():
-        print("로봇 팔 준비가 안 됨: bash tools/setup_arm.sh 를 먼저 실행한다.", flush=True)
+        print("로봇 팔 준비가 안 됨: bash tools/setup_arm.sh 를 먼저 실행해 주세요.", flush=True)
         return
     node = BodyArmNode()
     try:

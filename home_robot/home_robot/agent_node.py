@@ -434,7 +434,7 @@ class RosRobot:
                     continue
                 tight += 1                     # 사람과 닿을 만큼 가깝다: 물러나서 비켜 달라고 한다
                 if tight > 3:
-                    return "OBSTACLE_STOP", "사람이 비키지 않았다"
+                    return "OBSTACLE_STOP", "사람이 비키지 않았어요"
                 if s := self.back_off(0.25, 0.12):
                     return stop_code(s), s["reason"]
                 self.ask_way(lambda: math.dist(self.node.person[:2], self.pose()[:2]) > 1.0, 4.0)
@@ -472,7 +472,7 @@ class RosRobot:
         watch()가 WAIT이면 멈춰서 GO가 될 때까지 기다렸다가 다시 보내고, LOST면 PERSON_LOST로 끝낸다(안내).
         end: 목적지. 근접 정지가 걸렸을 때 이미 도착 거리 안이면 도착으로 본다. 몸이 긴 Go2는 목적지 앞 가구에 코가 먼저 닿을 듯해진다."""
         if not client.wait_for_server(timeout_sec=5.0):
-            return "GOAL_REJECTED", "Nav2 액션 서버가 없다", []
+            return "GOAL_REJECTED", "Nav2 액션 서버가 없어요", []
         trace, start, last_rec = [], self.begin(), 0.0
         while True:                                     # 근접 정지 뒤 다시 보낼 때 되돌아온다
             g = make_goal(trace)
@@ -480,7 +480,7 @@ class RosRobot:
                 return "SUCCEEDED", "", trace
             sent = client.send_goal_async(g)
             if not wait(sent, 10.0) or not sent.result().accepted:
-                return "GOAL_REJECTED", "목표가 거부되었다", trace
+                return "GOAL_REJECTED", "목표가 거부되었어요", trace
             handle = sent.result()
             result = handle.get_result_async()
             obstacle = held = False
@@ -543,7 +543,8 @@ class RosRobot:
             if end and (p := self.pose()) and math.dist(p[:2], end) <= skills.ARRIVE:
                 return "SUCCEEDED", "", trace            # 스킬이 실제 위치로 한 번 더 확인한다
             # 근접 정지: 풀릴 때까지 기다린 뒤 다시 보낸다
-            self.node.report("앞에 장애물이 있어 멈췄다. 비키기를 기다린다.")
+            what = s.get("what")
+            self.node.report(f"{what} 앞이라 멈췄어요. 잠시 뒤 다른 길을 찾을게요." if what else "앞에 장애물이 있어 멈췄어요. 비키기를 기다릴게요.")
             while True:
                 s = self.safety()
                 if s["level"] == "NORMAL":
@@ -556,8 +557,8 @@ class RosRobot:
             if s.get("resumed") == "timeout":
                 if s := self.back_off():
                     return stop_code(s), s["reason"], trace
-                return "OBSTACLE_STOP", "장애물이 비키지 않았다", trace
-            self.node.report("장애물이 비켰다. 다시 출발한다.")
+                return "OBSTACLE_STOP", f"앞에 있는 것: {what}" if what else "장애물이 비키지 않았어요", trace
+            self.node.report("앞이 비었어요. 다시 출발할게요." if what else "장애물이 비켰어요. 다시 출발할게요.")
 
     def creep(self, dist, speed=0.10):
         """몸이 보는 쪽으로 dist만큼 천천히 나아간다. 속도는 안전 감시를 거친다"""
@@ -604,7 +605,7 @@ class RosRobot:
         end = time.time() + timeout
         while n.arm_result is None and time.time() < end:
             time.sleep(0.02)
-        got = n.arm_result or {"code": "NO_ARM", "detail": f"{timeout:.0f}초 동안 답이 없다"}
+        got = n.arm_result or {"code": "NO_ARM", "detail": f"{timeout:.0f}초 동안 답이 없어요"}
         time.sleep(0.05)                       # 같이 나온 /arm/state를 받을 시간
         return got["code"], got["detail"]
 
@@ -911,7 +912,7 @@ class AgentNode(Node):
             self.interrupt.set()
             return
         if not self.busy.acquire(blocking=False):
-            self.report("지금 다른 일을 하고 있다. 끝난 뒤에 다시 말해 주세요. (멈추려면 '멈춰')")
+            self.report("지금 다른 일을 하고 있어요. 끝난 뒤에 다시 말해 주세요. (멈추려면 '멈춰')")
             return
         threading.Thread(target=self.run, args=(text,), daemon=True).start()
 

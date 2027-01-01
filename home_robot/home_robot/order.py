@@ -186,15 +186,15 @@ def understand(text):
         order["missing"] = ["할 일"]
         order["question"] = "무엇을 할까요? 예: 주방으로 가 줘"
     elif "unknown" in actions:
-        order.update(feasible=False, reason="할 수 없는 동작이다.")
+        order.update(feasible=False, reason="할 수 없는 동작이에요.")
     elif "manipulate" in actions:
         hand = (skills.robot.arm_state() or {}).get("hand") if skills.robot and hasattr(skills.robot, "arm_state") else False
-        order.update(feasible=False, reason=("물건을 다른 곳으로 옮기거나 치우는 일은 아직 할 수 없다. " if hand else "이 로봇에는 팔이 없어 물건을 집거나 옮길 수 없다. ") +
-                                            "주방 작업대의 컵, 약통, 리모컨은 '컵 가져다줘'처럼 말하면 가져온다.")
+        order.update(feasible=False, reason=("물건을 다른 곳으로 옮기거나 치우는 일은 아직 할 수 없어요. " if hand else "이 로봇에는 팔이 없어 물건을 집거나 옮길 수 없어요. ") +
+                                            "주방 작업대의 컵, 약통, 리모컨은 '컵 가져다줘'처럼 말하면 가져와요.")
     elif "fetch" in actions and not things and fetch.other_thing(text):
-        order.update(feasible=False, reason="가져올 수 있는 것은 주방 작업대의 컵, 약통, 리모컨뿐이다.")
+        order.update(feasible=False, reason="가져올 수 있는 것은 주방 작업대의 컵, 약통, 리모컨뿐이에요.")
     elif "unknown" in places:
-        order.update(feasible=False, reason="장소 목록에 없는 곳이다.")
+        order.update(feasible=False, reason="장소 목록에 없는 곳이에요.")
     elif any(a == "go_to" and p in ("none", "all") for a, p in order["steps"]):
         order["missing"] = ["장소"]
         order["question"] = "어디로 갈까요? (거실, 주방, 침실, 현관, 충전소)"
@@ -212,7 +212,7 @@ def understand(text):
         order["question"] = "어디를 청소할까요? (거실, 주방, 침실, 집 전체)"
     elif any(a not in SUPPORTED for a in actions):
         name = next(a for a in actions if a not in SUPPORTED)
-        order.update(feasible=False, reason=f"{name}은 이 로봇이 할 수 없는 동작이다.")
+        order.update(feasible=False, reason=f"{name}은 이 로봇이 할 수 없는 동작이에요.")
 
     if "wake" in actions and order["feasible"] and not order["missing"]:
         order["when"] = t.isoformat()

@@ -104,12 +104,12 @@ class PersonKeys(Node):
             return
         if self.state["mode"] == "lie":           # 침대에서는 먼저 일어선다
             self.send("stand")
-            self.note = "일어섰습니다"
+            self.note = "일어섰어요"
             return
         x, y, a = self.state["x"], self.state["y"], self.angle(arrow)
         d = self.walls.reach(x, y, a)
         if self.robot_ahead(arrow) or d < 0.03:
-            self.note = "로봇이 앞에 있습니다" if d >= 0.03 else "벽이나 가구에 막혔습니다"
+            self.note = "로봇이 앞에 있어요" if d >= 0.03 else "벽이나 가구에 막혔어요"
             self.stop()
             return
         self.going, self.until, self.note = arrow, now + FIRST, ""
@@ -129,7 +129,7 @@ class PersonKeys(Node):
         elif k == "r":
             self.stop()
             self.turn = (self.turn + 1) % 4
-            self.note = "방향키를 90도 돌렸습니다"
+            self.note = "방향키를 90도 돌렸어요"
         elif k in (" ", "s", "l", "f"):
             self.going = None
             self.send({" ": "wait", "s": "stand", "l": "lie", "f": "follow"}[k])
@@ -142,7 +142,7 @@ class PersonKeys(Node):
             self.send(f"speed {self.speed}")      # person_sim은 속도를 알려 주지 않으므로 화면의 값에 맞춘다
         if self.going is not None:
             if self.robot_ahead(self.going):
-                self.note = "로봇이 앞에 있습니다"
+                self.note = "로봇이 앞에 있어요"
                 self.stop()
             elif now > self.until:
                 self.stop()
@@ -170,7 +170,7 @@ def quit_now(*_):
 
 def main():
     if not sys.stdin.isatty():
-        sys.exit("키보드를 읽을 수 없다. 터미널에서 ros2 run home_robot person_keys 로 켠다.")
+        sys.exit("키보드를 읽을 수 없어요. 터미널에서 ros2 run home_robot person_keys 로 켜 주세요.")
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = PersonKeys()
     spinner = threading.Thread(target=spin, args=(node,), daemon=True)

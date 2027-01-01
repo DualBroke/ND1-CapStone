@@ -3,6 +3,8 @@
 잘되는 동안은 코드가 계획대로 실행하고, 실패하면 LLM 에이전트가 원인을 보고 다른 방법을 찾는다.
 완료 판정은 LLM의 말이 아니라 실제 위치(상태)와 방문 기록으로 한다.
 """
+import re
+
 from . import agent, assist, fetch, fire, skills
 from .agent import call, latched, log, run_agent
 from .order import KO, understand
@@ -23,7 +25,7 @@ RULES = """너는 집 안을 이동하는 로봇의 에이전트다.
 - patrol이 PARTIAL이면 남은 곳이 있다는 뜻이다. 같은 route로 patrol을 다시 부르면 남은 곳부터 돈다.
 - 안전 정지(E_STOP, SAFETY_STOP)면 아무것도 하지 말고 멈춘 이유를 말한다.
 - 할 수 없는 일은 하지 말고 이유를 말한다.
-- 마지막에 check_at으로 확인한다. 확인한 뒤에만 한 문장으로 보고한다."""
+- 마지막에 check_at으로 확인한다. 확인한 뒤에만 한 문장으로 보고한다. 말끝은 "~했어요"처럼 쓴다."""
 
 
 SIMPLE = {"cancel_wake": "cancel_alarm", "brief": "tell_schedule", "follow": "follow_me", "look": "look_around", "temp": "house_temperature", "why": "explain"}
@@ -119,13 +121,13 @@ def check_order(order):
     """실행 전에 코드가 거절할 것을 찾는다: 경로가 없는 순찰·청소, 금지 구역."""
     for action, place in order["steps"]:
         if action == "fetch" and skills.robot.arm_state() is None:
-            return "로봇 팔이 켜져 있지 않아 물건을 가져올 수 없다."
+            return "로봇 팔이 켜져 있지 않아 물건을 가져올 수 없어요."
         if action in ("patrol", "clean") and place != "all" and place not in skills.ROUTES:
             what = "청소" if action == "clean" else "순찰"
-            return f"{KO.get(place, place)}에는 {what} 경로가 없다(가능: 거실, 주방, 침실, 집 전체)."
+            return f"{KO.get(place, place)}에는 {what} 경로가 없어요(가능: 거실, 주방, 침실, 집 전체)."
         for name, x, y in points_of(action, place):
             if zone := skills.forbidden_at(x, y):
-                return f"{KO.get(place, place)}은 금지 구역({zone})에 걸린다({name})."
+                return f"{KO.get(place, place)}은 금지 구역({zone})에 걸려요({name})."
     return ""
 
 
@@ -137,14 +139,21 @@ def summary(order):
             parts.append(" ".join(said[k] for k, _ in units(order) if k[0] == i and k in said
                                   and (action not in ("wake_now", "fetch") or k[1] in (1, 3, 4))).rstrip("."))
         elif action in ("go_to", "dock"):
-            parts.append(f"{name} 도착을 확인했다")
+            parts.append(f"{name} 도착을 확인했어요")
         elif action == "patrol":
             what = "집 한 바퀴(거실, 주방, 침실)" if place == "all" else name
-            parts.append(f"{what} 순찰 경로를 모두 지난 것을 확인했다")
+            parts.append(f"{what} 순찰 경로를 모두 지난 것을 확인했어요")
         elif action == "clean":
             what = "거실, 주방, 침실" if place == "all" else name
-            parts.append(f"{what} 청소 경로를 모두 지난 것을 확인했다")
-    return ", ".join(parts) + "." if parts else ""
+            parts.append(f"{what} 청소 경로를 모두 지난 것을 확인했어요")
+    parts = [p for p in parts if p]
+    return ", ".join([also(p) for p in parts[:-1]] + parts[-1:]) + "." if parts else ""
+
+
+def also(text):
+    """뒤에 말이 더 이어질 때의 말끝: '거실 도착을 확인했어요' -> '거실 도착을 확인했고'"""
+    m = re.search(r"([가-힣])어요(\([^)]*\))?$", text)
+    return text[:m.end(1)] + "고" + (m[2] or "") if m and (ord(m[1]) - 0xAC00) % 28 == 20 else text
 
 
 NAMES = {"set_alarm": "알람 맞추기", "cancel_alarm": "알람 지우기", "wake_person": "깨우기", "tell_schedule": "일정 말하기",
@@ -183,7 +192,7 @@ def work(text, ask=True):
             return finish(text, "되묻기: " + order["question"])
         more = call(ALL, "ask", {"question": order["question"]})
         if more.startswith("실패"):
-            return finish(text, "하지 않음: 답을 받지 못했다.")
+            return finish(text, "하지 않음: 답을 받지 못했어요.")
         return work(f"{text} {more}", ask=False)
 
     return execute(text, order, reset=False)
@@ -201,10 +210,10 @@ def execute(text, order, reset=True):
     if not order["feasible"]:
         return finish(text, "거부: " + order["reason"])
     if skills.stopped():
-        return finish(text, "멈춤: 안전 정지 상태라 하지 않았다. 확인한 뒤 '재개'라고 말해 주세요.")
+        return finish(text, "멈춤: 안전 정지 상태라 하지 않았어요. 확인한 뒤 '재개'라고 말해 주세요.")
 
     done = set()
-    answer = "계획은 끝났지만 지시한 상태가 아니다."
+    answer = "계획은 끝났지만 지시한 상태가 아니에요."
     for _ in range(3):                         # 실행 -> 실패하면 복구 -> 다시 계획
         fail = follow(make_plan(order, done), done)
         if latched(fail):

@@ -103,7 +103,7 @@ def fetch_extinguisher():
     r = skills.robot
     st = r.arm_state()
     if st is None:
-        return "실패(NO_ARM): 로봇 팔이 켜져 있지 않아 소화기를 들 수 없다."
+        return "실패(NO_ARM): 로봇 팔이 켜져 있지 않아 소화기를 들 수 없어요."
     if st["tray"] == "extinguisher":
         return ""
     if st["tray"]:
@@ -116,7 +116,7 @@ def fetch_extinguisher():
         if code == "OK":
             return ""
         near = fetch.restand(code, detail)
-    return f"실패({code}): 소화기를 들지 못했다({detail})."
+    return f"실패({code}): 소화기를 들지 못했어요({detail})."
 
 
 def put_out(site):
@@ -138,7 +138,7 @@ def put_out(site):
         if calm > COOL:
             break
     r.spray(False)
-    return "" if calm > 0 else "실패(FIRE_LEFT): 소화기를 다 썼지만 불이 꺼지지 않았다."
+    return "" if calm > 0 else "실패(FIRE_LEFT): 소화기를 다 썼지만 불이 꺼지지 않았어요."
 
 
 def fight(room, site):
@@ -148,11 +148,11 @@ def fight(room, site):
         return fail
     q = r.growth(room, site)[0]
     if q > conf["give_up_kw"] or r.temps().get(room, 0) > conf["give_up_temp"]:
-        return f"실패(TOO_BIG): 불이 커져서(약 {q:.0f} kW, 방 온도 {r.temps().get(room, 0):.0f}도) 들어가지 않았다."
+        return f"실패(TOO_BIG): 불이 커져서(약 {q:.0f} kW, 방 온도 {r.temps().get(room, 0):.0f}도) 들어가지 않았어요."
     stage("불 앞으로")
     to = spot(site, q)
     if to is None:
-        return "실패(TOO_BIG): 안전하게 다가갈 자리가 없다."
+        return "실패(TOO_BIG): 안전하게 다가갈 자리가 없어요."
     limit = skills.travel(r.pose()[:2], to[:2]) / skills.SPEED + 20
     for _ in range(3):
         code, detail = r.navigate(*to, limit)
@@ -169,7 +169,7 @@ def fight(room, site):
         last["false"] = True
         stage("확인", "불꽃이 없음")
         r.tell(f"불꽃은 보이지 않아요. {fm.SITE_KO[site]} 쪽이 {hot:.0f}도예요. 요리하는 열 같아요. 놀라셨죠, 괜찮아요.", volume=90, wait=True)
-        return "성공: 가서 보니 불꽃이 없었다. 요리하는 열로 판단했다."
+        return "성공: 가서 보니 불꽃이 없었어요. 요리하는 열로 판단했어요."
     for k in range(2):
         stage("끄기", f"불꽃 {hot:.0f}도")
         r.tell("불을 끌게요. 가까이 오지 마세요." if k == 0 else "다시 붙었어요. 한 번 더 끌게요.", volume=100)
@@ -186,7 +186,7 @@ def fight(room, site):
             return ""
         if last["agent"] <= 0:
             break
-    return "실패(FIRE_LEFT): 껐지만 다시 붙었다."
+    return "실패(FIRE_LEFT): 껐지만 다시 붙었어요."
 
 
 def lead_out(person, why="불이 났어요. 물건은 두고"):
@@ -244,7 +244,7 @@ def respond(room: str) -> str:
         if not led:
             reach(conf["fire"]["exit"])
         r.tell("불이 커서 제가 끌 수 없어요. 밖에서 소방관을 기다리세요.", volume=100)
-        return f"실패(TOO_BIG): 불이 커서 끄지 않았다. 대피: {'사람과 함께 나왔다' if last.get('led') else '알리기만 했다'}."
+        return f"실패(TOO_BIG): 불이 커서 끄지 않았어요. 대피: {'사람과 함께 나왔어요' if last.get('led') else '알리기만 했어요'}."
     fail = fight(room, site)
     last["on"] = bool(fail) and not fail.startswith("성공")
     if fail.startswith("실패"):
@@ -268,18 +268,18 @@ def respond(room: str) -> str:
                 return led
             if led.startswith("성공"):
                 r.tell("여기 계세요. 연기가 빠질 때까지 집 안으로 들어가지 마세요.", volume=100, wait=True)
-            after = " 연기가 남아 사람을 밖으로 데리고 나갔다." if led.startswith("성공") else " 사람을 밖으로 데리고 나가지는 못했다."
+            after = " 연기가 남아 사람을 밖으로 데리고 나갔어요." if led.startswith("성공") else " 사람을 밖으로 데리고 나가지는 못했어요."
     if reach("extinguisher").startswith("성공"):
         r.arm("place", "extinguisher", 60.0)
     said = "사람을 밖으로 데리고 나간 뒤 " if last.get("led") else ""
-    return fail or f"성공: {said}{ko} {fm.SITE_KO[site]}의 불을 껐다(경보부터 {took:.0f}초, 남은 소화제 {last.get('agent', 0):.0f}초분). 다시 붙지 않는 것을 확인했다.{after}"
+    return fail or f"성공: {said}{ko} {fm.SITE_KO[site]}의 불을 껐어요(경보부터 {took:.0f}초, 남은 소화제 {last.get('agent', 0):.0f}초분). 다시 붙지 않는 것을 확인했어요.{after}"
 
 
 def house_temperature() -> str:
     """방마다 지금 온도를 말해 준다."""
     t = skills.robot.temps()
     if not t:
-        return "실패(NO_SENSOR): 집에 온도 센서가 연결되어 있지 않다. 사용자에게 알린다."
+        return "실패(NO_SENSOR): 집에 온도 센서가 연결되어 있지 않아요."
     text = ", ".join(f"{skills.ko(k)} {v:.0f}도" for k, v in t.items()) + "예요."
     hot = max(t, key=t.get)
     text += f" {skills.ko(hot)}이 유난히 더워요." if t[hot] - min(t.values()) > 5 else " 이상 없어요."

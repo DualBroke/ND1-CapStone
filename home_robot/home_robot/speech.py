@@ -1,7 +1,7 @@
 """소리로 무엇을 말할지 정한다. 화면과 기록에는 자세히 남기고, 소리는 짧게 한 번만 말한다. ROS 없이 시험할 수 있다.
 
   safety({"type": "STOP", "reason": "USER_STOP", ...}) -> "멈췄어요."
-  report("로봇> 완료: 주방 도착을 확인했다.", said=[])  -> "완료: 주방 도착을 확인했다."
+  report("로봇> 완료: 주방 도착을 확인했어요.", said=[])  -> "완료: 주방 도착을 확인했어요."
 """
 import re
 
@@ -14,6 +14,8 @@ STOPS = {"USER_STOP": "멈췄어요.", "E_STOP": "비상정지했어요.",      
 def safety(e):
     """안전 사건에서 소리로 할 말. 없으면 ''"""
     kind, reason = e.get("type"), e.get("reason", "")
+    if kind == "STOP" and e.get("what"):        # 기억해 둔 가구(침대 등)
+        return f"{e['what']} 앞이라 멈췄어요."
     if kind == "STOP":
         return STOPS.get(reason, "위험해서 멈췄어요." + (AGAIN if e.get("latched") else ""))
     if kind == "FAULT":

@@ -15,6 +15,7 @@ import yaml
 from . import skills
 from .demo_time import datetime
 from .paths import config_dir, log_dir
+from .things import ga, name_at
 from .person import Track, blobs, clock, meters
 from .when import duration, spoken
 
@@ -160,8 +161,8 @@ def rouse(first):
                     answered = True
                     r.tell("대답은 들었어요. 일어서시면 제가 알아볼게요.", wait=True)
         k += 1
-    return (f"실패(NOT_AWAKE): {ROUNDS}번 깨웠지만 일어나지 않았다"
-            f"({'대답은 했다' if answered else '대답도 없었다'}). 다른 사람에게 알린다.")
+    return (f"실패(NOT_AWAKE): {ROUNDS}번 깨웠지만 일어나지 않았어요"
+            f"({'대답은 했어요' if answered else '대답도 없었어요'}). 다른 분께 알려 주세요.")
 
 
 def wake_person(at: str = "") -> str:
@@ -181,13 +182,13 @@ def wake_person(at: str = "") -> str:
             return blocked
         if risen(r.now()) and held(HOLD):
             r.tell("벌써 일어나셨네요." + good, wait=True)
-            return "성공: 알람 시각 전에 이미 일어난 것을 확인했다."
+            return "성공: 알람 시각 전에 이미 일어난 것을 확인했어요."
     if fail := rouse("일어나실 시간이에요."):
         if fail.startswith("실패(NOT_AWAKE)"):
             r.tell("여섯 번 깨웠는데 일어나지 않으셨어요. 다른 분께 알릴게요.", volume=100)
         return fail
     r.tell("일어나셨네요." + good, wait=True)
-    return "성공: 침대 옆에 일어선 것을 확인했다."
+    return "성공: 침대 옆에 일어선 것을 확인했어요."
 
 
 def offer_medicine() -> str:
@@ -197,7 +198,7 @@ def offer_medicine() -> str:
     st, now = r.arm_state(), datetime.now()
     todo = [(t, w) for t, w in events(now.date()) if re.search("약(?!속)", w)]
     if not todo or st is None or not st.get("ready", True):
-        return "성공: 가져다드릴 약이 없다."
+        return "성공: 가져다드릴 약이 없어요."
     r.tell(f"{todo[0][1]}가 있어요. 약통을 가져다드릴까요?", ask=True, wait=True)
     end, heard = r.now() + 20, None
     while r.now() < end and not heard and r.wait_scan():
@@ -205,14 +206,14 @@ def offer_medicine() -> str:
             return blocked
         heard = r.hear()
     if not heard or re.search("아니|괜찮|됐|나중|싫|안 ", heard):
-        return "성공: 약은 나중에 드시겠다고 했다." if heard else "성공: 약을 가져다드릴지 여쭸지만 대답이 없었다."
+        return "성공: 약은 나중에 드시겠다고 했어요." if heard else "성공: 약을 가져다드릴지 여쭸지만 대답이 없었어요."
     here = r.pose()
     r.tell("네, 바로 가져올게요.")
     skills.VIA["start"] = {"ko": ["부르신 곳"], "x": here[0], "y": here[1], "yaw": here[2]}
     for step in (lambda: skills.go_to("counter"), lambda: fetch.load_item("medicine"), lambda: fetch.bring("start"), lambda: fetch.hand_over("medicine")):
         if (got := step()).startswith("실패"):
             return got
-    return "성공: 약통을 전해 드렸다."
+    return "성공: 약통을 전해 드렸어요."
 
 
 def stay_up() -> str:
@@ -228,13 +229,13 @@ def stay_up() -> str:
             if r.now() - stood.seen > 4.0 and math.dist(stood.xy, at) < 0.6:
                 break
         else:
-            return "성공: 다시 눕지 않은 것을 확인했다" + (f"(다시 누워 {again}번 더 깨웠다)." if again else ".")
+            return "성공: 다시 눕지 않은 것을 확인했어요" + (f"(다시 누워 {again}번 더 깨웠다)." if again else ".")
         again += 1
         stood.xy = None
         if fail := rouse("다시 누우신 것 같아요. 일어나 주세요."):
             return fail
         r.tell("이제 정말 일어나셨네요.", wait=True)
-    return "실패(NOT_AWAKE): 일어났다가 다시 눕기를 되풀이한다. 다른 사람에게 알린다."
+    return "실패(NOT_AWAKE): 일어났다가 다시 눕기를 되풀이해요. 다른 분께 알려 주세요."
 
 
 # ---------- 안내와 따라다니기 ----------
@@ -273,6 +274,7 @@ class Escort:
         self.state, self.since, self.calls = "GO", 0.0, 0
         self.told, self.maybe, self.gaps, self.waits = [], None, [], 0
         self.beside, self.again, self.off = [], False, 0.0
+        self.named = set()                           # 이미 알린 가구 이름
 
     def find(self, sec=20.0):
         end, asked = self.r.now() + sec, False
@@ -353,11 +355,13 @@ class Escort:
             a = math.atan2(y - me[1], x - me[0]) - me[2]
             a = math.atan2(math.sin(a), math.cos(a))
             if abs(a) > math.radians(75) or math.dist((x, y), self.track.xy) < 0.6 \
-                    or any(math.dist((x, y), t) < 0.8 for t in self.told):
+                    or any(math.dist((x, y), t) < 0.8 for t in self.told) or (what := name_at(x, y)) in self.named:
                 continue
             if self.maybe and math.dist(self.maybe, (x, y)) < 0.3:
                 self.told.append((x, y))
-                self.r.tell(f"{clock(a)} 방향 {meters(math.dist(me[:2], (x, y)))}에 물건이 있어요.")
+                if what:
+                    self.named.add(what)             # 침대는 넓어서 지나는 동안 여러 번 다른 점으로 보인다. 한 번만 알린다
+                self.r.tell(f"{clock(a)} 방향 {meters(math.dist(me[:2], (x, y)))}에 {ga(what or '물건')} 있어요.")
             self.maybe = (x, y)
             return
         self.maybe = None
@@ -374,15 +378,15 @@ def guide_to(place: str) -> str:
         return blocked
     p, r = skills.target(place), skills.robot
     if p is None:
-        return f"실패(UNKNOWN_PLACE): {place}는 장소 목록에 없다."
+        return f"실패(UNKNOWN_PLACE): {place}는 장소 목록에 없어요."
     me = r.pose()
     if me is None:
-        return "실패(SENSOR_FAULT): 현재 위치를 몰라 출발하지 않았다."
+        return "실패(SENSOR_FAULT): 현재 위치를 몰라 출발하지 않았어요."
     path = r.path(me[:2], (p["x"], p["y"])) or [me[:2], (p["x"], p["y"])]
     length = sum(math.dist(a, b) for a, b in zip(path, path[1:]))
     e = Escort(r, path)
     if not e.find():
-        return "실패(NO_PERSON): 안내할 사람이 보이지 않는다."
+        return "실패(NO_PERSON): 안내할 사람이 보이지 않아요."
     if hasattr(r, "saw"):
         r.saw(e.track.xy)
     plan = r.imagine((p["x"], p["y"]), True) if hasattr(r, "imagine") else None
@@ -394,14 +398,14 @@ def guide_to(place: str) -> str:
         while r.now() < end and not heard and r.wait_scan():
             heard = r.hear()
         if not heard or not re.search("응|네|그래|가|어", heard) or re.search("아니|가지 ?마|안 ", heard):
-            return f"실패(RISKY): 미리 해 보니 {place}까지 {w['n']}번 중 {w['ok']}번만 무사해서 출발하지 않았다."
+            return f"실패(RISKY): 미리 해 보니 {skills.ko(place)}까지 {w['n']}번 중 {w['ok']}번만 무사해서 출발하지 않았어요."
     r.tell(f"{skills.ko(place)}까지 안내할게요. {meters(round(length))}쯤{took}. 제 뒤를 따라오세요.", wait=True)
     limit = max(length, math.dist(me[:2], (p["x"], p["y"]))) / skills.SPEED + 20
     code, detail = r.escort(p["x"], p["y"], p.get("yaw", 0.0), limit, e.tick)
     me = r.pose()
     d = math.dist(me[:2], (p["x"], p["y"])) if me else float("inf")
     if code == "PERSON_LOST":
-        return "실패(PERSON_LOST): 안내하던 사람을 놓쳤다. 마지막으로 본 곳 근처에서 멈췄다."
+        return "실패(PERSON_LOST): 안내하던 사람을 놓쳤어요. 마지막으로 본 곳 근처에서 멈췄어요."
     if code not in ("SUCCEEDED", "TIMEOUT") or d > skills.ARRIVE:
         return skills.nav_failure(code if code != "SUCCEEDED" else "NAV_FAILED", detail, place, limit)
     if lost := skills.unsure():
@@ -412,9 +416,9 @@ def guide_to(place: str) -> str:
         if r.now() - e.track.seen < 0.6 and math.dist(r.pose()[:2], e.track.xy) < 1.5:
             skills.visited.append(place)
             r.tell(f"{skills.ko(place)}에 도착했어요.", wait=True)
-            return (f"성공: 사람과 함께 {place}에 도착했다(기다린 횟수 {e.waits}, "
+            return (f"성공: 사람과 함께 {skills.ko(place)}에 도착했어요(기다린 횟수 {e.waits}, "
                     f"사람과의 거리 평균 {sum(e.gaps) / max(1, len(e.gaps)):.1f} m, 최대 {max(e.gaps, default=0):.1f} m).")
-    return f"실패(PERSON_LOST): 로봇은 {place}에 도착했지만 사람이 따라오지 않았다."
+    return f"실패(PERSON_LOST): 로봇은 {skills.ko(place)}에 도착했지만 사람이 따라오지 않았어요."
 
 
 def follow_me() -> str:
@@ -423,14 +427,14 @@ def follow_me() -> str:
         return blocked
     r, e = skills.robot, Escort(skills.robot, [])
     if not e.find():
-        return "실패(NO_PERSON): 따라갈 사람이 보이지 않는다."
+        return "실패(NO_PERSON): 따라갈 사람이 보이지 않아요."
     r.tell("따라갈게요. 혼자 가시려면 됐어라고 말해 주세요.", wait=True)
     code, detail = r.follow(e)
     if code == "SUCCEEDED":
-        return "성공: 따라다니기를 마쳤다."
+        return "성공: 따라다니기를 마쳤어요."
     if code == "PERSON_LOST":
         r.tell("어디 계신지 놓쳤어요. 여기서 기다릴게요.")
-        return "실패(PERSON_LOST): 따라가던 사람을 놓쳤다."
+        return "실패(PERSON_LOST): 따라가던 사람을 놓쳤어요."
     return skills.nav_failure(code, detail, "사람", 0)
 
 
@@ -439,15 +443,20 @@ def look_around() -> str:
     r = skills.robot
     me = r.pose()
     if me is None or not r.wait_scan():
-        return "실패(SENSOR_FAULT): 현재 위치나 LiDAR 값이 없다."
+        return "실패(SENSOR_FAULT): 현재 위치나 LiDAR 값이 없어요."
     name, d = skills.nearest(me[0], me[1])
     text = [f"{skills.ko(name)}{'이에요' if d < 1.0 else ' 근처예요'}."]
     who = [p for p in r.people() if p[2]]
     for label, things in (("사람", [(x, y) for x, y, _ in who]),
                           ("물건", [(x, y) for x, y, _ in objects(r, me, 3.0)
                                   if all(math.dist((x, y), p[:2]) > 0.4 for p in who)][:4])):
-        for x, y in things:
-            text.append(f"{clock(math.atan2(y - me[1], x - me[0]) - me[2])} 방향 {meters(math.dist(me[:2], (x, y)))}에 {label}이 있어요.")
+        named = set()
+        for x, y in sorted(things, key=lambda q: math.dist(me[:2], q)) if label == "물건" else things:
+            what = name_at(x, y) if label == "물건" else ""
+            if what in named:                       # 넓은 가구가 여러 덩어리로 보인 것
+                continue
+            named |= {what} - {""}
+            text.append(f"{clock(math.atan2(y - me[1], x - me[0]) - me[2])} 방향 {meters(math.dist(me[:2], (x, y)))}에 {ga(what or label)} 있어요.")
     sides = r.clearance()                               # {"앞": 거리, ...} 벽까지 포함
     for h in (r.hazards() if hasattr(r, "hazards") else []):
         d = math.dist(me[:2], (h["x"], h["y"]))

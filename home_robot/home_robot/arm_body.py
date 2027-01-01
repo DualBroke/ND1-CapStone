@@ -171,7 +171,7 @@ class BodyArm(am.Arm):
         if not 0.30 <= r <= 0.80 or here[0] < 0.25:
             raise ArmError("OUT_OF_REACH", f"물건까지 {r:.2f} m, shift={here[0] - BEST:+.2f}")
         if abs(self.where(item)[2] - here[2]) > 0.02 or p[2] < 0:
-            raise ArmError("NO_ITEM", "제자리에 없다")
+            raise ArmError("NO_ITEM", "제자리에 없어요")
         self.end, self.target = self.data.time + 50, item
         lift = np.array([0, 0, UP])
         try:
@@ -189,7 +189,7 @@ class BodyArm(am.Arm):
                 if self.where(item)[2] > here[2] + UP * 0.6:
                     break
                 if k == 2:
-                    raise ArmError("GRASP_FAILED", "세 번 놓쳤다")
+                    raise ArmError("GRASP_FAILED", "세 번 놓쳤어요")
             self.held = self.on_tray = item
             self.go((max(CARRY[0], p[0] - 0.12), p[1] * 0.4, CARRY[2]), 0.0, 1.4)
             self.go(CARRY, 0.0, 1.0)
@@ -203,7 +203,7 @@ class BodyArm(am.Arm):
 
     def holding(self, item):
         if np.linalg.norm(self.where(item) + [0, 0, SHAPES[item]["grasp"]] - self.tip()) > 0.04:
-            raise ArmError("PLACE_FAILED", "옮기다가 떨어뜨렸다")
+            raise ArmError("PLACE_FAILED", "옮기다가 떨어뜨렸어요")
 
     def reach(self, pos, sec=1.6):
         """들고 있는 채로 손을 옮긴다 (내밀기, 겨누기, 접기)"""
@@ -226,7 +226,7 @@ class BodyArm(am.Arm):
     def place(self, item, robot):
         """들고 있는 물건을 제자리에 내려놓는다"""
         if self.held != item:
-            raise ArmError("NO_ITEM", "손에 없다")
+            raise ArmError("NO_ITEM", "손에 없어요")
         self.look(robot)
         p, q = to_arm(*home_pose(item), robot)
         a = math.remainder(yaw(q), math.pi) if SHAPES[item]["type"] != "cylinder" else 0.0

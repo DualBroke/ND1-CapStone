@@ -130,7 +130,7 @@ def w1():
     on_word("받았어라고", lambda: n.say("받았어"))
     rep = do(None, 400)
     return {"W1 깨우고 일정 안내, 약까지": first.startswith("로봇> 완료") and rep.startswith("로봇> 완료") and P["mode"] == "stand" and any("일정이" in w for w in words())
-            and ("전해 드렸다" in rep or not any("약통을" in w for w in words()))}
+            and ("전해 드렸어요" in rep or not any("약통을" in w for w in words()))}
 
 
 def burn(site, speed, robot, who, text=None):
@@ -153,7 +153,7 @@ def burn(site, speed, robot, who, text=None):
         if n.truth()[1] < -0.4 and "대피" not in seen:
             seen.setdefault("문을 나설 때 사람과의 거리", round(n.dist_to((P["x"], P["y"])), 1))
     rep = do(None, 400, watch)
-    while "[화재]" not in str(B.get("task")) or rep.startswith("로봇> 미완료") and "하던 일을 멈췄다" in rep:
+    while "[화재]" not in str(B.get("task")) or rep.startswith("로봇> 미완료") and "하던 일을 멈췄어요" in rep:
         rep = do(None, 400, watch)
     print(f"    불이 난 뒤 [초]: {seen}, 가장 큰 세기 {most[0]:.0f} kW, 남은 소화제 {F.get('agent')}초, 다시 붙음 {F.get('relit')}, 사람 ({P['x']:.1f}, {P['y']:.1f})")
     return rep, seen

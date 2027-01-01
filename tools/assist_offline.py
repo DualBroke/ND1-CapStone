@@ -16,7 +16,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "home_robot"))
 os.environ["CAPSTONE_LOG_DIR"] = "/tmp/capstone_offline_logs"
 os.environ["ROBOT"] = "burger"      # 기본 로봇으로 시험한다. 정하지 않으면 마지막에 켠 시뮬레이션의 로봇을 따른다
-from home_robot import assist, fetch, hear, order, person, planner, skills, speech, when      # noqa: E402
+from home_robot import assist, fetch, hear, order, person, planner, skills, speech, things, when      # noqa: E402
 from home_robot.demo_time import datetime                                  # noqa: E402
 from home_robot.fake_robot import FakeRobot                              # noqa: E402
 from home_robot.voice import sound_problem                               # noqa: E402
@@ -64,14 +64,23 @@ def logic():
     for name, got, want in [
             ("멈춰", speech.safety({"type": "STOP", "reason": "USER_STOP", "latched": True}), "멈췄어요."),
             ("멈춘 작업의 결과", speech.report(fail), ""),
-            ("멈춘 채로 명령", speech.report("로봇> 멈춤: 안전 정지 상태라 하지 않았다. 확인한 뒤 '재개'라고 말해 주세요."), "아직 멈춘 상태예요." + speech.AGAIN),
+            ("멈춘 채로 명령", speech.report("로봇> 멈춤: 안전 정지 상태라 하지 않았어요. 확인한 뒤 '재개'라고 말해 주세요."), "아직 멈춘 상태예요." + speech.AGAIN),
             ("재개", speech.safety({"type": "RESUME", "resumed": "user"}), "정지를 풀었어요."),
             ("속도 줄임", speech.safety({"type": "CAUTION", "reason": "NEAR_OBSTACLE"}), ""),
             ("이미 말한 온도", speech.report("로봇> 보고: " + temp, [temp]), ""),
-            ("말하지 않은 결과", speech.report("로봇> 완료: 주방 도착을 확인했다.", ["두 시 방향에 상자가 있어요."]), "완료: 주방 도착을 확인했다."),
+            ("말하지 않은 결과", speech.report("로봇> 완료: 주방 도착을 확인했어요.", ["두 시 방향에 상자가 있어요."]), "완료: 주방 도착을 확인했어요."),
             ("되묻기", speech.report("질문: 어디로 갈까요? (거실, 주방)"), "어디로 갈까요?"),
-            ("안전 기록", speech.report("[안전] [16:01:36] 현관 부근에서 사용자의 정지 명령을 감지해 정지했습니다."), "")]:
+            ("안전 기록", speech.report("[안전] [16:01:36] 현관 부근에서 사용자의 정지 명령을 감지해 정지했어요."), ""),
+            ("침대 앞 정지", speech.safety({"type": "STOP", "reason": "OBSTACLE", "what": "침대"}), "침대 앞이라 멈췄어요.")]:
         check(f"소리로 할 말: {name}", got == want, got)
+
+    down = -math.pi / 2                                      # 침실에 서서 침대를 보는 방향
+    for name, pose, d, side, want in [
+            ("침대를 봄", (0.8, 3.4, down), 0.6, 0.0, "침대"), ("침대를 비스듬히 봄", (1.5, 2.6, math.pi), 0.55, 0.3, "침대"), ("등지고 섬", (0.8, 3.4, -down), 0.6, 0.0, ""),
+            ("침대 앞에 놓인 상자", (0.8, 3.9, down), 0.6, 0.0, ""), ("아무것도 없음", (0.8, 3.4, down), math.inf, 0.0, ""), ("위치를 모름", None, 0.6, 0.0, "")]:
+        check(f"가구 알아보기: {name}", things.ahead(pose, d, side) == want, things.ahead(pose, d, side))
+    for text, want in (("거실 도착을 확인했어요", "거실 도착을 확인했고"), ("컵을 전해 주었어요(손이 빈 것을 확인했어요)", "컵을 전해 주었고(손이 빈 것을 확인했어요)"), ("저녁이에요", "저녁이에요")):
+        check(f"이어 말하기: {text}", planner.also(text) == want, planner.also(text))
 
     up, bed = (1.4, 2.5), None
     cases = [   # 이름, 시각 t에 사람이 서 있는 자리, 대답, 기대하는 보고의 앞부분, 말 수의 최소·최대

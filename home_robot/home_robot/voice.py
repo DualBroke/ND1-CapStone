@@ -23,7 +23,7 @@ from .stopwords import RESUME, STOP
 RATE, FRAME = 16000, 480                              # 30 ms
 PACKAGES = Path.home() / ".local/home_robot_stt"
 MODEL = Path.home() / ".cache/stt_models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17"
-HELP = "마이크를 열지 못했다. Windows PowerShell에서 `wsl --shutdown`을 한 뒤 WSL을 다시 켠다(켜 둔 WSL 작업은 모두 꺼진다)."
+HELP = "마이크를 열지 못했어요. Windows PowerShell에서 `wsl --shutdown`을 한 뒤 WSL을 다시 켜 주세요(켜 둔 WSL 작업은 모두 꺼져요)."
 
 
 class Mic:
@@ -120,7 +120,7 @@ def sound_problem(audio, noise):
 class Recognizer:
     def __init__(self):
         if not (MODEL / "model.int8.onnx").exists() or not PACKAGES.exists():
-            raise OSError("음성 인식이 설치되지 않았다. 캡스톤 폴더에서 `bash tools/setup_voice.sh`를 실행한다.")
+            raise OSError("음성 인식이 설치되지 않았어요. 캡스톤 폴더에서 `bash tools/setup_voice.sh`를 실행해 주세요.")
         if str(PACKAGES) not in sys.path:
             sys.path.append(str(PACKAGES))
         import sherpa_onnx
@@ -173,4 +173,4 @@ class Voice:
             late = self.ready.is_set()
             self.error = str(e)
             if late:
-                print(f"\n[마이크] {e} 키보드 입력은 계속 된다.")
+                print(f"\n[마이크] {e} 키보드 입력은 계속 돼요.")

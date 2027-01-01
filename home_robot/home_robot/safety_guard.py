@@ -27,7 +27,7 @@ import time
 
 import rclpy
 from action_msgs.srv import CancelGoal
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
 from nav2_msgs.msg import SpeedLimit
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
@@ -36,6 +36,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profi
 from sensor_msgs.msg import Imu, LaserScan
 from std_msgs.msg import Empty, Float64MultiArray, String
 
+from . import things
 from .kalman import SlipDetector
 from .stopwords import is_resume, is_stop
 
@@ -84,6 +85,7 @@ class SafetyGuard(Node):
         self.cancel = {a: self.create_client(CancelGoal, a + "/_action/cancel_goal")
                        for a in NAV_ACTIONS}
         self.create_subscription(String, "/robot/command", self.on_command, 10)
+        self.create_subscription(PoseWithCovarianceStamped, "/amcl_pose", self.on_pose, latched)
         self.create_subscription(Empty, "/robot/estop", lambda _: self.stop("E_STOP", "/robot/estop"), 10)
         self.create_subscription(Twist, "/cmd_vel", self.on_cmd, 10)
         self.create_subscription(LaserScan, self.p["scan_topic"], self.on_scan, qos_profile_sensor_data)
@@ -93,7 +95,8 @@ class SafetyGuard(Node):
         # 감시에 쓰는 값
         self.cmd_seen, self.nudged, self.runs = 0.0, -1.0, 0
         self.cmd_v, self.cmd_w, self.cmd_time = 0.0, 0.0, 0.0     # 마지막 0이 아닌 명령 (센서 시각)
-        self.front = float("inf")
+        self.front, self.front_at = float("inf"), 0.0             # 앞에서 가장 가까운 점까지의 거리와 그쪽 방향
+        self.pose = None                    # 지도에서의 위치. 앞에 있는 것이 기억해 둔 가구인지 볼 때만 쓴다
         self.clear_since = None
         self.stamp = {}                     # 센서별 마지막 메시지 시각 (시뮬레이션 시간)
         self.wall = {}                      # 센서별 마지막 수신 (벽시계)
@@ -109,6 +112,7 @@ class SafetyGuard(Node):
 
         self.create_timer(1.0 / self.p["zero_rate"], self.hold)
         self.create_timer(0.05, self.watch)
+        things.known()                      # 가구 목록을 미리 읽는다. 잘못됐으면 멈춰야 할 때가 아니라 켤 때 알게 된다
         self.create_timer(1.0, self.publish_state)
         self.publish_state()
         self.get_logger().info("안전 감시 시작: " + ", ".join(
@@ -124,8 +128,9 @@ class SafetyGuard(Node):
 
     # ---------- 상태 바꾸기 ----------
     def set_state(self, level, reason, latched, value=None, resumed=""):
+        what = things.ahead(self.pose, self.front, self.front_at) if reason in ("OBSTACLE", "NEAR_OBSTACLE") else ""
         self.state = {"level": level, "reason": reason, "latched": latched, "value": value,
-                      "resumed": resumed, "time": time.time()}
+                      "resumed": resumed, "time": time.time(), "what": what}
         self.publish_state()
         self.speed_limit(level == "CAUTION")
 
@@ -138,19 +143,19 @@ class SafetyGuard(Node):
         was = self.state["level"]
         latched = level == "FAULT" or reason in LATCHED
         self.set_state(level, reason, latched, value)
-        self.event(level, reason=reason, detail=detail, value=value, before=was, latched=latched,
+        self.event(level, reason=reason, detail=detail, value=value, what=self.state["what"], before=was, latched=latched,
                    handled_ms=round((time.time() - t0) * 1000, 1))
         self.get_logger().warn(f"{level}: {reason} {detail} {value if value is not None else ''}")
 
     def caution(self, reason, value):
         if self.state["level"] == "NORMAL":
             self.set_state("CAUTION", reason, False, value)
-            self.event("CAUTION", reason=reason, value=value)
+            self.event("CAUTION", reason=reason, value=value, what=self.state["what"])
 
     def normal(self, resumed, detail=""):
-        before = self.state["reason"]
+        before, what = self.state["reason"], self.state.get("what", "")
         self.set_state("NORMAL", "", False, None, resumed)
-        self.event("RESUME", reason=before, detail=detail, resumed=resumed)
+        self.event("RESUME", reason=before, detail=detail, resumed=resumed, what=what)
 
     def speed_limit(self, on):
         if on != self.limit_on:
@@ -186,6 +191,10 @@ class SafetyGuard(Node):
         else:
             self.cmd_v, self.cmd_w = 0.0, 0.0
 
+    def on_pose(self, m):
+        p, q = m.pose.pose.position, m.pose.pose.orientation
+        self.pose = (p.x, p.y, math.atan2(2 * (q.w * q.z), 1 - 2 * q.z * q.z))
+
     def sensor_now(self):
         """가장 최근 센서 메시지의 시각 [초]. 시뮬레이션이 느려지면 같이 느려진다."""
         return max(self.stamp.values(), default=0.0)
@@ -204,13 +213,13 @@ class SafetyGuard(Node):
             self.stop("SCAN_INVALID", f"유효하지 않은 값 {bad}/{n}", round(bad / n, 2), level="FAULT")
             return
         half = math.radians(self.p["front_deg"])
-        d = float("inf")
+        d, at = float("inf"), 0.0
         for i, r in enumerate(m.ranges):
             a = math.atan2(math.sin(m.angle_min + i * m.angle_increment),
                            math.cos(m.angle_min + i * m.angle_increment))
             if abs(a) <= half and math.isfinite(r) and r >= m.range_min:
-                d = min(d, r)
-        self.front = d
+                d, at = min((d, at), (r, a))
+        self.front, self.front_at = d, at
         if self.p["use_proximity"]:
             self.proximity(d)
 
