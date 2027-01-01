@@ -16,7 +16,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "home_robot"))
 os.environ["CAPSTONE_LOG_DIR"] = "/tmp/capstone_offline_logs"
 os.environ["ROBOT"] = "burger"      # 기본 로봇으로 시험한다. 정하지 않으면 마지막에 켠 시뮬레이션의 로봇을 따른다
-from home_robot import assist, fetch, hear, order, person, planner, skills, when      # noqa: E402
+from home_robot import assist, fetch, hear, order, person, planner, skills, speech, when      # noqa: E402
 from home_robot.demo_time import datetime                                  # noqa: E402
 from home_robot.fake_robot import FakeRobot                              # noqa: E402
 from home_robot.voice import sound_problem                               # noqa: E402
@@ -58,6 +58,20 @@ def logic():
                        (15, 42, "오후 3시 42분이에요."), (19, 0, "저녁 7시예요."), (23, 59, "밤 11시 59분이에요.")]:
         said = when.now_spoken(datetime(2027, 1, 1, h, m))
         check(f"시각 말하기 {h:02}:{m:02}", said == "지금은 1월 1일 금요일, " + want, said)
+
+    fail = "로봇> 멈춤: go_to {'place': 'kitchen'}에서 실패(E_STOP): 이동 중 안전 정지가 걸려 멈췄다(USER_STOP). 사람이 '재개'라고 말할 때까지 움직이지 않는다."
+    temp = "거실 22도, 주방 22도예요. 이상 없어요."
+    for name, got, want in [
+            ("멈춰", speech.safety({"type": "STOP", "reason": "USER_STOP", "latched": True}), "멈췄어요."),
+            ("멈춘 작업의 결과", speech.report(fail), ""),
+            ("멈춘 채로 명령", speech.report("로봇> 멈춤: 안전 정지 상태라 하지 않았다. 확인한 뒤 '재개'라고 말해 주세요."), "아직 멈춘 상태예요." + speech.AGAIN),
+            ("재개", speech.safety({"type": "RESUME", "resumed": "user"}), "정지를 풀었어요."),
+            ("속도 줄임", speech.safety({"type": "CAUTION", "reason": "NEAR_OBSTACLE"}), ""),
+            ("이미 말한 온도", speech.report("로봇> 보고: " + temp, [temp]), ""),
+            ("말하지 않은 결과", speech.report("로봇> 완료: 주방 도착을 확인했다.", ["두 시 방향에 상자가 있어요."]), "완료: 주방 도착을 확인했다."),
+            ("되묻기", speech.report("질문: 어디로 갈까요? (거실, 주방)"), "어디로 갈까요?"),
+            ("안전 기록", speech.report("[안전] [16:01:36] 현관 부근에서 사용자의 정지 명령을 감지해 정지했습니다."), "")]:
+        check(f"소리로 할 말: {name}", got == want, got)
 
     up, bed = (1.4, 2.5), None
     cases = [   # 이름, 시각 t에 사람이 서 있는 자리, 대답, 기대하는 보고의 앞부분, 말 수의 최소·최대
