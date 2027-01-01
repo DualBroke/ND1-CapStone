@@ -15,14 +15,16 @@ from nav_msgs.msg import Odometry
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
 from .sim_models import bed_sdf, person_sdf
+from .walls import BED, COUNTER_BOX, Walls
 
-BED = (0.55, 1.95)                       # 침대 가운데 (0.9 x 1.6 m, 높이 0.4)
 LIE = (0.55, 2.65)                       # 누웠을 때 발의 위치, 머리는 -y 쪽
 STAND = (1.4, 2.5)                       # 일어나 서는 자리
 GAP, SPEED = 0.8, 0.3                    # 로봇과 두는 거리 [m], 걷는 속도 [m/s]
+JUMP = 0.5                               # 로봇의 자리가 한 번에 이만큼 바뀌면 순간 이동한 것이다 [m]
 RISE = 2.0                               # 눕거나 일어나는 데 걸리는 시간 [s]
 FLAT = (0.5, 0.5, -0.5, 0.5)             # 누운 방향 (w, x, y, z): 천장을 보고, 머리는 -y 쪽
 
@@ -45,7 +47,10 @@ class PersonSim(Node):
         self.pub = self.create_publisher(String, "/sim/person_state", 10)
         self.create_subscription(String, "/sim/person", self.on_cmd, 10)
         self.create_subscription(Odometry, "/ground_truth", self.on_robot, 10)
-        self.speed = SPEED
+        self.walls = Walls()
+        self.create_subscription(String, "/arm/state", lambda _: self.walls.add(COUNTER_BOX),
+                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.speed, self.seen = SPEED, None       # seen: 따라 걷는 길에 마지막으로 넣은 로봇의 자리
         self.mode, self.x, self.y, self.yaw = "lie", *LIE, 0.0
         self.path, self.robot, self.last = [], None, None
         self.body, self.turning = ((*LIE, 0.52), FLAT), None      # 그리는 자세, 눕거나 일어나는 중이면 (시작 시각, 처음 자세)
@@ -60,8 +65,16 @@ class PersonSim(Node):
     def on_robot(self, m):
         p = m.pose.pose.position
         self.robot = (p.x, p.y)
-        if self.mode == "follow" and (not self.path or math.dist(self.path[-1], self.robot) > 0.05):
-            self.path.append(self.robot)          # 로봇이 지난 자리를 그대로 밟는다(벽을 뚫지 않게)
+        if self.mode == "follow" and (not self.seen or math.dist(self.seen, self.robot) > 0.05):
+            # 로봇이 지난 자리를 그대로 밟는다. 처음에 로봇까지 갈 때와 로봇이 순간 이동했을 때는 벽을 돌아가는 길을 찾는다
+            here = self.seen if self.seen and math.dist(self.seen, self.robot) < JUMP else None
+            if here:
+                self.path.append(self.robot)
+            else:
+                self.path = self.walls.route((self.x, self.y), self.robot) or []
+                if not self.path:
+                    self.get_logger().warn("로봇에게 걸어갈 길이 없어 그 자리에 서 있는다")
+            self.seen = self.robot
 
     def on_cmd(self, m):
         c, *a = m.data.split(maxsplit=1)
@@ -75,6 +88,7 @@ class PersonSim(Node):
             self.x, self.y = STAND
         elif c == "at":
             self.x, self.y = map(float, a[0].split()[:2])
+        self.seen = None
         self.path = [tuple(map(float, p.split(","))) for p in a[0].split(";")] if c == "walk" else []
         if (c == "stand") != (self.mode == "stand") and "lie" in (c, self.mode):
             self.turning = self.get_clock().now().nanoseconds * 1e-9, self.body

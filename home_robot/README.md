@@ -86,6 +86,7 @@ safety_guard.py 는 이 길과 따로 돌면서, 위험하면 언제든 멈춥�
 | `arm_body.py`, `arm_body_node.py` | 로봇 몸에 달린 Panda 팔 (MuJoCo 물리 계산)과 그 노드 |
 | `arm_model.py`, `arm_station.py` | 기본 로봇용. 주방 작업대의 Panda 팔과 그 노드 |
 | `person_sim.py`, `person_keys.py` | 사람과 침대 모형, 방향키로 움직이기 |
+| `walls.py` | 사람 모형이 벽과 가구를 뚫지 않게 막고, 돌아가는 길 찾기 |
 | `fire_sim.py` | 불꽃, 연기, 온도 센서, 소화제 |
 | `sim_models.py`, `sim_tools.py` | 조건별 로봇과 장애물 만들기, 로봇 제자리로, 정답 위치 |
 | `fake_robot.py` | ROS 없이 시험하는 가짜 로봇 |

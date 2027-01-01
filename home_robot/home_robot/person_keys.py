@@ -4,8 +4,8 @@
 person_sim의 명령(/sim/person)만 보내므로 시뮬레이션을 켜 둔 채로 쓸 수 있다.
 누르고 있는 동안 걷는다: 누르면 그 방향의 벽 앞까지 걸으라고(walk) 하고, 손을 떼면 멈추라고(wait) 한다.
 터미널은 키를 뗀 것을 알려 주지 않으므로, 같은 키가 더 들어오지 않으면 뗀 것으로 본다.
-사람 모형은 벽을 뚫을 수 있어서 지도를 보고 벽·가구 앞에서 멈춘다. 로봇도 밀지 않게 그 앞에서 멈춘다.
-침대와 로봇 팔 작업대는 지도에 없어서 따로 더한다. 작업대는 팔이 켜져 있을 때(/arm/state)만 있다.
+사람 모형은 벽을 뚫을 수 있어서 지도를 보고 벽·가구 앞에서 멈춘다(walls.py). 로봇도 밀지 않게 그 앞에서 멈춘다.
+화살표는 Gazebo를 처음 켠 화면에 맞춘다. 화면을 마우스로 돌려 놓았으면 r로 맞춘다.
 """
 import json
 import math
@@ -19,7 +19,6 @@ import threading
 import time
 import tty
 
-import numpy as np
 import rclpy
 from nav_msgs.msg import Odometry
 from rclpy.executors import ExternalShutdownException
@@ -28,13 +27,9 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.signals import SignalHandlerOptions
 from std_msgs.msg import String
 
-from .arm_model import COUNTER, STATION
-from .map_check import MapCheck
-from .person_sim import BED
+from .paths import SIM_CACHE, world_name
+from .walls import COUNTER_BOX, Walls
 
-BODY = 0.15                     # 벽에서 두는 거리 [m]. 0.2면 앞문과 그 앞 우체통 사이로 곧게 지날 폭이 10 cm뿐이다
-BED_BOX = (*BED, 0.45, 0.8)     # 가운데 x, y와 크기의 절반 [m]
-COUNTER_BOX = (*STATION[:2], COUNTER[1], COUNTER[0])      # 팔 받침이 90도 돌아 있어 x와 y가 바뀐다
 ROBOT_GAP = 0.6                 # 로봇 가운데에서 두는 거리 [m]. Go2는 가운데에서 앞끝까지 0.35 m
 FIRST, REPEAT = 0.7, 0.25       # 키를 뗐다고 보는 시간 [s]. 누르고 있으면 두 번째 글자는 0.5초쯤 뒤에, 그다음은 잇달아 온다
 SPEED, STEP, SLOW, FAST = 0.3, 0.05, 0.1, 1.0       # 걷는 속도 [m/s]
@@ -48,53 +43,19 @@ HELP = """방향키로 사람 움직이기
 이 창을 누른 상태에서 키를 누르세요."""
 
 
+def camera_turn(world=None):
+    """Gazebo를 처음 켰을 때 화면의 위쪽이 집의 어느 쪽인가 (+x에서 90도씩 몇 번). 집마다 카메라를 놓은 방향이 다르다"""
+    f = SIM_CACHE / f"{world or world_name()}.world"
+    m = re.search(r"<camera name=['\"]user_camera['\"]>\s*<pose[^>]*>([^<]+)</pose>", f.read_text(encoding="utf-8")) if f.exists() else None
+    return round(float(m[1].split()[5]) / (math.pi / 2)) % 4 if m else 0
+
+
 def keys(data):
     """터미널에서 읽은 글자들 -> 키 목록. 방향키는 0~3, 나머지는 글자"""
     out = []
     for k in re.findall(r"\x1b[\[O][A-D]|[^\x1b]", data):
         out.append(ARROWS[k[-1]] if len(k) == 3 else HANGUL.get(k, k.lower()))
     return out
-
-
-class Walls:
-    """사람이 설 수 없는 곳: 지도의 벽과 가구에서 BODY 안"""
-
-    def __init__(self):
-        m = MapCheck()
-        self.res, self.ox, self.oy = m.res, m.ox, m.oy
-        n = math.ceil(BODY / m.res)
-        h, w = m.occ.shape
-        pad = np.pad(m.occ, n)
-        self.no = np.zeros_like(m.occ)
-        for dy in range(-n, n + 1):
-            for dx in range(-n, n + 1):
-                if math.hypot(dx, dy) * m.res <= BODY:
-                    self.no |= pad[n + dy:n + dy + h, n + dx:n + dx + w]
-        self.add(BED_BOX)
-
-    def add(self, box):
-        cx, cy, hx, hy = box
-        h, w = self.no.shape
-        x = self.ox + (np.arange(w) + 0.5) * self.res
-        y = (self.oy + (h - 0.5 - np.arange(h)) * self.res)[:, None]
-        self.no |= np.hypot(np.maximum(abs(x - cx) - hx, 0), np.maximum(abs(y - cy) - hy, 0)) <= BODY
-
-    def blocked(self, x, y):
-        i, j = math.floor((x - self.ox) / self.res), math.floor((y - self.oy) / self.res)
-        h, w = self.no.shape
-        return not (0 <= i < w and 0 <= j < h) or bool(self.no[h - 1 - j, i])
-
-    def reach(self, x, y, angle):
-        """(x, y)에서 그 방향으로 갈 수 있는 거리 [m]. 이미 벽에 붙어 있으면 벗어날 때까지는 막지 않는다."""
-        c, s, step = math.cos(angle), math.sin(angle), self.res / 2
-        d, free = 0.0, not self.blocked(x, y)
-        while d < 30:
-            no = self.blocked(x + (d + step) * c, y + (d + step) * s)
-            if no and free:
-                break
-            free = free or not no
-            d += step
-        return d if free else 0.0
 
 
 class PersonKeys(Node):
@@ -107,7 +68,7 @@ class PersonKeys(Node):
         self.walls = Walls()
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(String, "/arm/state", lambda _: self.walls.add(COUNTER_BOX), latched)
-        self.speed, self.turn = SPEED, 0
+        self.speed, self.turn = SPEED, camera_turn()       # 화살표를 처음 화면의 위·아래·왼쪽·오른쪽에 맞춘다
         self.going, self.until = None, 0.0        # 걷는 방향(0~3), 키를 뗀 것으로 볼 시각
         self.linked, self.note = False, ""
 
@@ -168,7 +129,7 @@ class PersonKeys(Node):
         elif k == "r":
             self.stop()
             self.turn = (self.turn + 1) % 4
-            self.note = f"방향키를 {90 * self.turn}도 돌렸습니다"
+            self.note = "방향키를 90도 돌렸습니다"
         elif k in (" ", "s", "l", "f"):
             self.going = None
             self.send({" ": "wait", "s": "stand", "l": "lie", "f": "follow"}[k])
