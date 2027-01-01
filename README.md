@@ -132,7 +132,7 @@ bash tools/run_human_eval.sh 208       # 사람형 로봇: 30개 평가 (약 25�
 | 보고 싶은 것 | 위치 |
 |---|---|
 | 설치, 실행, 문제 해결 | [Runbook](docs/Runbook.md) |
-| 발표 때 시연하는 순서와 할 말 | [Runbook 8장](docs/Runbook.md#8-발표-시연) |
+| 발표 영상을 찍는 순서와 나레이션 | [Runbook 8장](docs/Runbook.md#8-발표-영상-찍기) |
 | 숫자로 본 결과 전부 | [평가 결과](docs/평가_결과.md), 그래프는 `results/` |
 | 사람형 로봇의 기능과 원리 | [사람형 로봇](docs/사람형_로봇.md) |
 | 보고서와 발표 자료 | 기본: [보고서](docs/결과보고서.docx), [발표](docs/발표자료.pptx) · 사람형: [보고서](docs/결과보고서_사람형로봇.docx), [발표](docs/발표자료_사람형로봇.pptx) |
