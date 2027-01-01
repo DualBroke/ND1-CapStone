@@ -24,7 +24,7 @@ P, F, B = {}, {}, {}
 n.create_subscription(lib.String, "/sim/person_state", lambda m: P.update(json.loads(m.data)), 10)
 n.create_subscription(lib.String, "/sim/fire_state", lambda m: F.update(json.loads(m.data)), 10)
 n.create_subscription(lib.String, "/robot/brain", lambda m: B.update(json.loads(m.data)), 10)
-pub, pub_fire = (n.create_publisher(lib.String, t, 10) for t in ("/sim/person", "/sim/fire"))
+pub, pub_fire, pub_arm = (n.create_publisher(lib.String, t, 10) for t in ("/sim/person", "/sim/fire", "/arm/request"))
 
 
 def person(cmd):
@@ -67,7 +67,13 @@ def do(text=None, timeout=300, watch=None):
     return out[0] or ""
 
 
+def restock():
+    """앞 장면에서 사람에게 준 물건을 작업대로 돌려놓는다. 같은 장면을 되풀이할 수 있게"""
+    pub_arm.publish(lib.String(data=json.dumps({"id": "restock", "cmd": "restock", "item": ""})))
+
+
 def setup(robot=LIVING, who=BEHIND):
+    restock()
     person("at %.2f %.2f" % who)
     n.reset(*robot)
     P["mode"] = ""
@@ -114,6 +120,7 @@ def h2():
 
 
 def w1():
+    restock()
     n.reset(-1.0, 0.45, 0.0)
     person("lie")
     n.say("10초 뒤에 깨워 줘")
