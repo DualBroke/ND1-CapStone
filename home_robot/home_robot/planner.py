@@ -5,18 +5,18 @@
 """
 import re
 
-from . import agent, assist, care, fetch, fire, skills
+from . import agent, assist, care, fall, fetch, fire, skills
 from .agent import call, latched, log, run_agent
 from .hear import ro
 from .order import KO, understand
 
 TOOLS = [skills.where_am_i, skills.go_to, skills.patrol, skills.check_at]   # 복구 에이전트 도구
 ALL = TOOLS + [skills.dock, skills.ask, assist.set_alarm, assist.cancel_alarm, assist.good_night, assist.tell_schedule, assist.wake_person,
-               assist.stay_up, assist.guide_to, assist.follow_me, assist.look_around, fetch.load_item, fetch.bring, fetch.hand_over,
-               fetch.received, care.offer_medicine, care.offer_water, care.help_me, fire.respond, fire.house_temperature, fire.explain]     # 프로그램이 쓰는 스킬
+               assist.stay_up, assist.guide_to, assist.follow_me, assist.look_around, fetch.load_item, fetch.load_both, fetch.bring, fetch.hand_over, fetch.hand_both,
+               fetch.received, care.offer_medicine, care.offer_water, care.help_me, fall.attend, fall.check_in, fire.respond, fire.house_temperature, fire.explain]     # 프로그램이 쓰는 스킬
 FINAL = ("NOT_AWAKE", "NO_PERSON", "PERSON_LOST", "NO_ARM", "NO_ITEM", "TRAY_FULL", "GRASP_FAILED", "PLACE_FAILED", "OUT_OF_REACH",
          "COLLISION", "TRAY_MOVED", "DROPPED", "NOT_TAKEN", "PERSON_BLOCKS", "ERROR", "FIRE", "FIRE_LEFT", "TOO_BIG", "RISKY", "NO_SENSOR", "NEED_HELP")     # 다른 길로 가 봐도 소용없는 실패: LLM 복구를 하지 않고 알린다
-TELL = {"wake", "cancel_wake", "wake_now", "brief", "guide", "follow", "look", "fetch", "fire", "temp", "why", "help", "medicine", "received"}     # 스킬의 결과 문장으로 보고한다
+TELL = {"wake", "cancel_wake", "wake_now", "brief", "guide", "follow", "look", "fetch", "fire", "temp", "why", "help", "fall", "checkin", "medicine", "received"}     # 스킬의 결과 문장으로 보고한다
 ROOMS = ["living_room", "kitchen", "bedroom"]
 
 RULES = """너는 집 안을 이동하는 로봇의 에이전트다.
@@ -43,6 +43,16 @@ def fire_order(room):
 
 def help_order(text):
     return {"steps": [("help", "none")], "said": text, "missing": [], "feasible": True, "reason": ""}
+
+
+def fall_order(body):
+    """말없이 쓰러진 사람을 봤다 (fall.Watch)"""
+    return {"steps": [("fall", "none")], "body": {k: round(body[k], 2) for k in ("x", "y", "a", "long")}, "missing": [], "feasible": True, "reason": ""}
+
+
+def checkin_order():
+    """오래 아무도 못 봤다: 집을 돌며 안부를 확인한다"""
+    return {"steps": [("checkin", "none")], "quiet": True, "missing": [], "feasible": True, "reason": ""}
 
 
 def medicine_order():
@@ -78,6 +88,10 @@ def units(order):
             out.append(((i, 0), [("offer_medicine", {"go": "yes"})]))
         elif action == "help":
             out.append(((i, 0), [("help_me", {"said": order.get("said", "")})]))
+        elif action == "fall":
+            out.append(((i, 0), [("attend", order["body"])]))
+        elif action == "checkin":
+            out.append(((i, 0), [("check_in", {} if order.get("quiet") else {"asked": "yes"})]))
         elif action == "fire":
             out.append(((i, 0), [("respond", {"room": place})]))
         elif action == "guide":
@@ -85,6 +99,9 @@ def units(order):
         elif action == "fetch":
             item = order["items"][sum(a == "fetch" for a, _ in order["steps"][:i])]
             to = "start" if place == "none" else place
+            if item == "medicine" and order.get("both"):                # 약통은 받침에, 물컵은 손에: 한 번에 다녀온다
+                out += [((i, 0), [("go_to", {"place": "counter"}), ("load_both", {})]), ((i, 1), [("bring", {"place": to}), ("hand_both", {"asked": "yes"} if order["both"] == "asked" else {})])]
+                continue
             out += [((i, 0), [("go_to", {"place": "counter"}), ("load_item", {"item": item})]),
                     ((i, 1), [("bring" if (skills.robot.arm_state() or {}).get("hand") else "go_to", {"place": to}), ("hand_over", {"item": item})])]
             if item == "medicine" and "cup" not in order["items"]:      # 약만 있고 물이 없으면 드실 수 없다
@@ -102,7 +119,7 @@ def make_plan(order, done):
 
 def follow(plan, done):
     """계획대로 실행하고 첫 실패를 돌려준다. 단위의 마지막 스킬(확인)이 성공해야 끝난 것으로 친다."""
-    agent.say("계획: " + " -> ".join(f"{n}({', '.join(a.values())})" for _, n, a in plan))
+    agent.say("계획: " + " -> ".join(f"{n}({', '.join(map(str, a.values()))})" for _, n, a in plan))
     show = getattr(skills.robot, "brain", lambda **_: None)
     steps = [{"text": label(n, a), "state": "todo"} for _, n, a in plan if n != "check_at"]
     spot = [sum(n != "check_at" for _, n, _ in plan[:k]) for k in range(len(plan))]       # 확인은 앞 단계와 한 줄로 보인다
@@ -183,8 +200,8 @@ def also(text):
 
 
 NAMES = {"good_night": "잘 자라고 인사", "set_alarm": "알람 맞추기", "cancel_alarm": "알람 지우기", "wake_person": "깨우기", "tell_schedule": "일정 말하기",
-         "stay_up": "다시 눕지 않았는지 확인", "follow_me": "따라다니기", "look_around": "주변 설명", "load_item": "물건 싣기",
-         "hand_over": "물건 전해 주기", "offer_medicine": "약 챙기기", "offer_water": "물 챙기기", "help_me": "도와드리기", "received": "대답", "respond": "화재 대응", "house_temperature": "집 온도 말하기", "explain": "이유 설명"}
+         "stay_up": "다시 눕지 않았는지 확인", "follow_me": "따라다니기", "look_around": "주변 설명", "load_item": "물건 싣기", "load_both": "약통과 물컵 들기", "hand_both": "약통과 물컵 전해 주기",
+         "hand_over": "물건 전해 주기", "offer_medicine": "약 챙기기", "offer_water": "물 챙기기", "help_me": "도와드리기", "attend": "쓰러진 분 돕기", "check_in": "안부 확인", "received": "대답", "respond": "화재 대응", "house_temperature": "집 온도 말하기", "explain": "이유 설명"}
 
 
 def label(name, args):
@@ -235,10 +252,14 @@ def ack(order):
             parts.append("충전하러 갈게요")
         elif action == "patrol":
             parts.append("집을 한 바퀴 돌게요" if place == "all" else f"{name}{'을' if (ord(name[-1]) - 0xAC00) % 28 else '를'} 둘러볼게요")
+        elif action == "checkin" and not order.get("quiet"):
+            parts.append("집을 돌며 잘 계신지 확인할게요")
         elif action == "clean":
             parts.append(f"{name}{'을' if (ord(name[-1]) - 0xAC00) % 28 else '를'} 청소할게요")
         elif action == "fetch":                          # 같은 곳으로 가져갈 것은 한 번에 말한다
             item = fetch.KO[order["items"][sum(a == "fetch" for a, _ in order["steps"][:i])]]
+            if item == fetch.KO["medicine"] and order.get("both"):
+                item = "약통과 물컵을 같이"
             if place not in got:
                 got[place] = len(parts)
                 parts.append([item])
@@ -248,6 +269,19 @@ def ack(order):
         name = KO.get(place, place)
         parts[k] = ("" if place == "none" else f"{name}{ro(name)} ") + ", ".join(parts[k]) + " 가져다드릴게요"
     return "네, " + ". 그다음 ".join(parts) + "." if parts else ""
+
+
+def pair(order):
+    """약을 가져갈 때는 물컵도 한 번에 가져간다. 물이 없으면 드실 수 없고, 두 번 다녀오면 오래 기다리신다"""
+    if "medicine" not in order.get("items", []) or not fetch.together():
+        return
+    at = [i for i, (a, _) in enumerate(order["steps"]) if a == "fetch"]
+    spot = lambda item: at[order["items"].index(item)]      # noqa: E731
+    if "cup" not in order["items"]:
+        order["both"] = "added"
+    elif order["steps"][spot("cup")] == order["steps"][spot("medicine")]:
+        k = spot("cup")
+        order.update(both="asked", steps=[s for i, s in enumerate(order["steps"]) if i != k], items=[x for x in order["items"] if x != "cup"])
 
 
 def execute(text, order, reset=True):
@@ -265,7 +299,7 @@ def execute(text, order, reset=True):
         order.update(feasible=False, reason=why)
     if not order["feasible"]:
         return finish(text, "거부: " + order["reason"])
-    if skills.stopped() and calling != "help":
+    if skills.stopped() and calling not in ("help", "fall"):
         return finish(text, "멈춤: 안전 정지 상태라 하지 않았어요. 확인한 뒤 '재개'라고 말해 주세요.")
 
     skip = care.again(order)                             # 약을 두 번 드시지 않게
@@ -279,6 +313,7 @@ def execute(text, order, reset=True):
             order["steps"] = [(a, to) if (a, p) == ("fetch", "none") else (a, p) for a, p in order["steps"]]
             if skills.stopped():
                 return finish(text, "멈춤: 안전 정지 상태라 하지 않았어요. 확인한 뒤 '재개'라고 말해 주세요.")
+    pair(order)
     if ("sleep", "none") in order["steps"]:
         order["soon"] = assist.soon(order.get("when"))
     if line := ack(order):

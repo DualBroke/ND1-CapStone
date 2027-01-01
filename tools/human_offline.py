@@ -1,5 +1,5 @@
 """사람형 로봇의 새 기능을 ROS 없이 시험한다 (몇 초).  python3 tools/human_offline.py
-예행연습, 머리 센서, 빠른 명령, 화재 대응 순서, 손으로 물건 가져다주기, 약 챙기기, 일정과 온도 말하기"""
+예행연습, 머리 센서, 빠른 명령, 말없이 쓰러진 사람, 화재 대응 순서, 손으로 물건 가져다주기, 약 챙기기, 일정과 온도 말하기"""
 import contextlib
 import io
 import math
@@ -12,8 +12,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "home_robot"))
 os.environ["CAPSTONE_LOG_DIR"], os.environ["ROBOT"] = "/tmp/capstone_offline_logs/human", "human"
-from home_robot import assist, fetch, fire, fire_model as fm, order, overhead, planner, rehearse, skills      # noqa: E402
+from home_robot import assist, care, fall, fetch, fire, fire_model as fm, map_check, order, overhead, paths, planner, rehearse, skills      # noqa: E402
 from home_robot.fake_robot import FakeRobot      # noqa: E402
+from home_robot.person import Seer      # noqa: E402
 
 bad = []
 
@@ -164,6 +165,93 @@ def relight(used, t):
 out, used = sprayed(relight)
 check("다시 붙은 불에는 남은 소화제만 쓰고 물러남", "FIRE_LEFT" in out and used < 12.6, (out, used))
 
+print("== 말없이 쓰러진 사람")
+beds = [(0.08, 1.02, 1.13, 2.77)]
+head = np.array([[x, 0.11 * s, z] for x in np.linspace(0, 0.7, 15) for s in (-1, 1) for z in (0.16, 0.21)] + [[x, y, 0.16 + math.sqrt(max(0, 0.0256 - y * y))] for x in np.linspace(0.7, 1.5, 17) for y in np.linspace(-0.14, 0.14, 5)])
+
+
+def see(seer, body, me, sec=5.0, more=None, **kw):
+    """body 점들을 sec초 보여 주고 쓰러진 사람으로 알아챘는지"""
+    w, got, t = fall.Watch(seer, kw.get("beds", beds)), None, 0.0
+    while t < sec:
+        got = w.add(t, np.concatenate([body + np.random.default_rng(int(t * 10)).normal(0, 0.01, body.shape)] + ([more] if more is not None else [])), me) or got
+        t += 0.4
+    return got, w
+
+
+def put(body, x, y, a):
+    c, s = math.cos(a), math.sin(a)
+    return np.stack([x + c * body[:, 0] - s * body[:, 1], y + s * body[:, 0] + c * body[:, 1], body[:, 2]], 1)
+
+
+seer = Seer(map_check.MapCheck(paths.map_yaml("home")))
+box = np.array([[x, y, z] for x in np.linspace(0, 0.5, 11) for y in np.linspace(-0.25, 0.25, 11) for z in (0.15, 0.4)])
+table = np.array([[x, y, z] for x in np.linspace(0, 1.3, 27) for y in np.linspace(0, 0.3, 7) for z in (0.57, 0.62)] + [[x, 0.0, z] for x in np.linspace(0, 1.3, 27) for z in (0.3, 0.43)])      # 식탁 상판의 앞쪽과 그 아래 가로대. 지도에는 다리만 있다
+stand = np.array([[0.05 * math.cos(a), s + 0.05 * math.sin(a), z] for s in (-0.11, 0.11) for a in np.linspace(0, 6, 8) for z in np.linspace(0.1, 1.5, 12)])
+for name, pts, want in [("거실 바닥에 누운 사람", put(head, -3.6, 1.0, 0.3), True), ("다른 방향", put(head, -2.0, 0.6, 2.6), True), ("서 있는 사람", put(stand, -2.6, 1.0, 0.0), False), ("상자", put(box, -2.6, 1.0, 0.4), False), ("식탁 상판", put(table, -3.6, 0.9, 0.0), False),
+                        ("식탁 바로 옆에 누운 사람", np.concatenate([put(table, -3.6, 0.9, 0.0), put(head, -3.7, 1.3, 0.0) - [0, 0.68, 0]]), True),
+                        ("침대에 누운 사람", put(head, 0.55, 2.65, -math.pi / 2) + [0, 0, 0.36], False), ("벽을 따라 보이는 띠", np.stack([np.linspace(-5, -3.6, 40), np.full(40, -0.02), np.full(40, 0.3)], 1), False)]:
+    got, _ = see(seer, pts, (-3.0, 2.2, -1.5) if "침대" not in name else (0.9, 3.2, -1.9))
+    check(f"{name}: {'알아챔' if want else '아님'}", bool(got) == want, got)
+got, w = see(seer, put(head, -3.6, 1.0, 0.3), (-3.0, 2.2, -1.5))
+check("누운 자리와 길이", math.dist((got["x"], got["y"]), (-2.88, 1.22)) < 0.15 and 1.3 < got["long"] < 1.7, got)
+check("3초가 안 되면 아직 아님", see(seer, put(head, -3.6, 1.0, 0.3), (-3.0, 2.2, -1.5), 2.5)[0] is None)
+check("요를 펴는 자리에서는 묻지 않음", see(seer, put(head, -3.6, 1.0, 0.3), (-3.0, 2.2, -1.5), beds=[(-4.0, -1.9, 0.6, 1.8)])[0] is None)
+passing, hit = fall.Watch(seer, beds), None
+for k in range(60):                          # 지나가는 길 옆에서 넘어진다: 시야(좌우 48도)에서 금방 벗어난다
+    me, pts = (-4.2 + 0.25 * 0.3 * k, 1.2, 0.0), put(head, -2.2, 1.9, math.pi)
+    seen = np.abs(np.arctan2(pts[:, 1] - me[1], pts[:, 0] - me[0])) < math.radians(48)
+    hit = hit or (passing.add(k * 0.3, pts[seen], me) and k * 0.3)
+check("지나가다가 옆에 쓰러진 사람을 봄", hit and hit < 6, hit)
+up = put(stand, -2.9, 1.3, 1.2)
+risen = [(w.add(5 + k * 0.4, up, (-3.0, 2.2, -1.5)), w.lying(5 + k * 0.4, (-3.0, 2.2, -1.5)))[1] for k in range(14)]
+check("일어서면 4초 뒤에 일어난 것으로 봄", risen[0] is True and risen[-1] is False, risen)
+w.hush(10.5)
+check("일어난 뒤 곧 같은 자리에서 다시 쓰러지면 묻는다", any(w.add(16 + k * 0.4, put(head, -3.6, 1.0, 0.3), (-3.0, 2.2, -1.5)) for k in range(12)))
+got, w = see(seer, put(head, -3.6, 1.0, 0.3), (-3.0, 2.2, -1.5))
+none = [(w.add(5 + k * 0.4, np.zeros((0, 3)), (-3.0, 2.2, -1.5)), w.lying(5 + k * 0.4, (-3.0, 2.2, -1.5)))[1] for k in range(14)]
+check("아무것도 안 보이면 일어났다고 하지 않음", none[-1] is None, none)
+w.hush(5.0)
+check("괜찮다고 하면 얼마 동안 다시 묻지 않음", not any(w.add(5 + k * 0.4, put(head, -3.6, 1.0, 0.3), (-3.0, 2.2, -1.5)) for k in range(20)))
+for k in range(30):
+    w.add(20 + k * 0.4, np.zeros((0, 3)), (-3.0, 2.2, -1.5))
+check("일어났다가 같은 자리에서 다시 쓰러지면 또 알아챔", any(w.add(40 + k * 0.4, put(head, -3.6, 1.0, 0.3), (-3.0, 2.2, -1.5)) for k in range(12)))
+check("LiDAR에 낯선 것이 보이면 한 번만 돌아봄", [w.hint([(-4.5, 2.0, 0.9)], (-3.0, 2.2), t) for t in (1, 2)] == [(-4.5, 2.0), None])
+check("  서 있던 자리에 길게 누우면 다시 돌아봄", [w.hint([(-4.5, 2.0, 1.4)], (-3.0, 2.2), t) for t in (3, 4)] == [(-4.5, 2.0), None])
+jump = fall.Watch(seer, beds)
+far = [jump.add(k * 0.3, put(head, -3.6, 1.0, 0.3), (-3.0, 2.2, -1.5)) for k in range(6)] + [jump.add(1.8 + k * 0.3, np.zeros((0, 3)), (1.5, 3.9, -2.1)) for k in range(4)]
+check("로봇의 위치를 새로 잡으면 그 전에 보던 것은 버림", not any(far), far)
+ends = np.array([(-2.24, 1.51), (-2.28, 1.56), (-2.49, 1.55), (-2.64, 1.55), (-2.92, 1.50), (-2.95, 1.62), (-2.95, 1.37)])      # 시뮬레이션에서 발을 로봇 쪽으로 두고 누운 몸이 LiDAR에 보인 모양
+legs = np.array([[x + 0.05 * math.cos(a), 1.5 + 0.05 * math.sin(a)] for x in (-3.0, -2.8) for a in np.linspace(2, 4, 5)])
+check("LiDAR에 조각으로만 보이는 누운 몸도 돌아볼 것으로 봄, 서 있는 다리는 아님", len(fall.spread(ends)) == 1 and not fall.spread(legs) and not fall.spread([]), (fall.spread(ends), fall.spread(legs)))
+wrong = [t for t, v in {"괜찮아": "fine", "아니야 괜찮아": "fine", "안 괜찮아": "hurt", "못 일어나겠어": "hurt", "일어날 수가 없어": "hurt", "응": "", "119 불러 줘": "hurt", "신고하지 마": "fine", "그냥 누워 있는 거야": "fine", "안 아파 괜찮아": "fine", "아니": "hurt", "도와줘": "hurt"}.items() if fall.state(t) != v]
+check("대답 알아듣기", not wrong, wrong)
+body = {"x": -2.9, "y": 1.2, "a": 0.3, "long": 1.5}
+for name, opt, down, want, mock in [("대답이 없음", {}, lambda t: True, "미완료", True), ("괜찮다고 함", {"replies": {0: "응 괜찮아 그냥 누워 있는 거야"}}, lambda t: True, "완료", False), ("못 일어나겠다고 함", {"replies": {0: "못 일어나겠어"}}, lambda t: True, "미완료", True),
+                                    ("스스로 일어남", {}, lambda t: t < 20, "완료", False), ("신고한 뒤에 일어남", {}, lambda t: t < 120, "완료", True)]:
+    bot = FakeRobot(hand=True, **opt)
+    bot.down, notes = down, []
+    bot.notice = notes.append
+    skills.bind(bot)
+    out = quiet(planner.execute, "[도움]", planner.fall_order(body))
+    check(f"쓰러짐: {name} -> {out}", out.startswith(want) and any("119 신고:" in x for x in notes) == mock and 0.8 < math.dist(bot.xy, (-2.9, 1.2)) < 1.7, (notes, bot.told, bot.xy))
+    if mock:
+        check("  신고 내용에 주소, 자리, 모의 표시", all(k in "".join(notes) for k in ("행복로", "거실", "실제로 걸지 않음")) and any("실제로 걸리지는 않아요" in x[2] for x in bot.told), notes)
+bot = FakeRobot(hand=True)
+bot.state, bot.down = {"level": "STOP", "reason": "USER_STOP", "latched": True}, lambda t: True
+skills.bind(bot)
+at, out = list(bot.xy), quiet(planner.execute, "[도움]", planner.fall_order(body))
+check("멈춘 상태면 움직이지 않고 말과 신고만", bot.xy == at and "119" in out, (out, bot.xy))
+for name, opt, bed, want in [("거실에 계심", {"person": lambda t: (-3.4, 1.2)}, False, "잘 계신"), ("침대에 누워 계심", {}, True, "깨우지 않고"), ("대답만 들림", {"replies": {1: "나 여기 있어"}}, False, "대답을 들었어요"), ("아무도 없음", {}, False, "아무도 안 보이고")]:
+    bot = FakeRobot(hand=True, **opt)
+    bot.bed = bed
+    skills.bind(bot)
+    out = quiet(planner.execute, "[안부]", planner.checkin_order())
+    check(f"안부 확인: {name} -> {out}", want in out, (out, bot.told))
+for text, want in {"할머니 잘 계신지 보고 와 줘": "checkin", "안부 확인해 줘": "checkin", "할머니가 쓰러졌는지 봐 줘": "checkin", "할머니가 거실에 쓰러졌어": "help", "안부 전해 줘": None}.items():
+    q = order.quick(text)
+    check(f"{text} -> {want}", (q["steps"][0][0] if q else None) == want or (want == "help" and care.is_help(text)), q)
+
 print("== 손으로 가져다주기, 비서")
 base = {"missing": [], "feasible": True, "reason": ""}
 for name, opt, want in [("컵", {"replies": {0: "받았어"}}, "완료"), ("아무도 안 받음", {}, "미완료")]:
@@ -172,7 +260,7 @@ for name, opt, want in [("컵", {"replies": {0: "받았어"}}, "완료"), ("아�
     out = quiet(planner.execute, "배달", {**base, "steps": [("fetch", "none")], "items": ["cup"]})
     check(f"배달 {name}", out.startswith(want) and "쟁반" not in str(bot.told) + out, out)
     check("  상황판 단계", [s["state"] for s in bot.shown["steps"]] == (["done"] * 4 if want == "완료" else ["done"] * 3 + ["fail"]), bot.shown["steps"])
-bot = FakeRobot(hand=True, person=lambda t: (1.4, 2.5) if t > 6 else None, replies={8: "응 가져다줘", 60: "받았어"})
+bot = FakeRobot(hand=True, person=lambda t: (1.4, 2.5) if t > 6 else None, replies={8: "응 가져다줘", 60: "받았어", 61: "고마워"})
 bot.temp = dict.fromkeys(fm.ROOMS, 22.4)
 skills.bind(bot)
 old = assist.events

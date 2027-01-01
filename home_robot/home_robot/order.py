@@ -76,7 +76,8 @@ KO = {"living_room": "거실", "kitchen": "주방", "bedroom": "침실", "entran
 FROM = {"living_room": "거실에서", "kitchen": "(주방|부엌)에서", "bedroom": "(침실|방)에서", "entrance": "(현관|입구)에서", "bathroom": "(화장실|욕실)에서"}
 
 
-QUICK = [("why", r"길(을|로)? ?왜|왜 ?.{0,8}(길|그쪽|이쪽|그리|그렇게|돌아|골랐)|왜 .{0,14}(갔|왔)|이유(가|를|는|도)? ?(좀 ?)?(뭐|무|말|알려|설명|궁금)"),
+QUICK = [("checkin", r"안부.{0,6}(확인|살|봐|보)|(잘|무사히|별일 ?없이) ?(있|계시|계신|지내)\S* ?(좀 |한번 )?(가서 )?(보|봐|확인|살)|쓰러졌는지|쓰러진 ?(사람|분)"),
+         ("why", r"길(을|로)? ?왜|왜 ?.{0,8}(길|그쪽|이쪽|그리|그렇게|돌아|골랐)|왜 .{0,14}(갔|왔)|이유(가|를|는|도)? ?(좀 ?)?(뭐|무|말|알려|설명|궁금)"),
          ("temp", r"온도|몇 ?도(?! ?와)|덥|더운|더워|춥|추운|추워")]
 
 
@@ -248,7 +249,7 @@ def understand(text):
     things = fetch.items_in(text)
     if things and re.search("(가져|갖고|갖다) *(와|오|다|줘)", text) and not re.search("치우|치워|옮|놓|버리|버려|정리|넣", text):
         order["steps"] = [("fetch", "none") if a == "manipulate" else (a, p) for a, p in order["steps"]]      # "리모컨 가져와"를 물건 옮기기로 볼 때가 있다
-    if sum(a == "fetch" for a, _ in order["steps"]) == 1 and len(things) > 1:      # 쟁반에는 하나씩 싣는다: 두 번 다녀온다
+    if sum(a == "fetch" for a, _ in order["steps"]) == 1 and len(things) > 1:      # 하나씩 가져온다: 두 번 다녀온다 (약과 컵은 planner.pair가 한 번으로 묶는다)
         k = next(i for i, (a, _) in enumerate(order["steps"]) if a == "fetch")
         order["steps"][k:k + 1] = [order["steps"][k]] * len(things)
 

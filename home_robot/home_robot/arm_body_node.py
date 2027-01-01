@@ -1,8 +1,8 @@
 """사람형 로봇의 팔 노드. human.launch.py가 켠다. 계산은 arm_body.py(MuJoCo), 그리기는 Gazebo.
 
   /arm/request  {"id", "cmd", "item"} -> /arm/result {"id", "code", "detail"}
-    cmd: load 집어 들기, offer 앞으로 내밀기, take 사람이 가져감, drop 바닥에 내려놓기, stow 접기, aim 소화기 겨누기, place 제자리에 놓기, restock 모두 제자리로
-  /arm/state    {"tray": 손에 든 물건, "hand": true, "pose", "busy", "ready"}  (래치)
+    cmd: load 집어 들기, stash 든 약통을 받침의 약통 자리에 두기, lift 그 약통을 다시 들기, offer 앞으로 내밀기, take 사람이 가져감, drop 바닥에 내려놓기, stow 접기, aim 소화기 겨누기, place 제자리에 놓기, restock 모두 제자리로
+  /arm/state    {"tray": 손에 든 물건, "deck": 약통 자리의 물건, "hand": true, "pose", "busy", "ready"}  (래치)
   /arm/joints   Gazebo 로봇의 팔 관절 값
 """
 import json
@@ -56,7 +56,7 @@ class BodyArmNode(Node):
         self.robot = (p.position.x, p.position.y, yaw_of(p.orientation), math.hypot(t.linear.x, t.linear.y) + abs(t.angular.z) * 0.1)
 
     def state(self):
-        self.pub_state.publish(String(data=json.dumps({"tray": self.arm.held or "", "hand": True, "pose": self.pose, "busy": self.busy, "ready": self.ready})))
+        self.pub_state.publish(String(data=json.dumps({"tray": self.arm.held or "", "deck": self.arm.deck or "", "hand": True, "pose": self.pose, "busy": self.busy, "ready": self.ready})))
 
     # ---------- Gazebo 화면 ----------
     def build(self):
@@ -100,7 +100,8 @@ class BodyArmNode(Node):
         for k, end in list(self.given.items()):                 # 받아 간 물건은 잠시 사람 손에 있다가 사라진다
             if self.person and time.time() < end:
                 a, c, s = self.person.get("yaw", 0.0), math.cos(self.person.get("yaw", 0.0)), math.sin(self.person.get("yaw", 0.0))
-                self.set(k, (self.person["x"] + c * HAND[0] - s * HAND[1], self.person["y"] + s * HAND[0] + c * HAND[1], HAND[2]), am_yaw(a))
+                z = 0.05 if self.person.get("mode") == "fall" else HAND[2]
+                self.set(k, (self.person["x"] + c * HAND[0] - s * HAND[1], self.person["y"] + s * HAND[0] + c * HAND[1], z), am_yaw(a))
             else:
                 self.set(k, (0, 0, -5.0))
                 del self.given[k]
@@ -137,13 +138,21 @@ class BodyArmNode(Node):
             arm.pick(item, self.still())
         elif cmd == "place":
             arm.place(item, self.still())
+        elif cmd in ("stash", "lift"):
+            arm.look(self.still())
+            try:
+                getattr(arm, cmd)()
+            except ab.ArmError as e:                            # 작업대에 바짝 섰다: 물러나 다시 하게 한다 (fetch.restand)
+                raise ab.ArmError(e.code, f"{e.detail}, shift=-0.12") if e.code == "COLLISION" else e
         elif cmd in ("offer", "aim", "stow"):
             arm.reach({"offer": ab.OFFER, "aim": ab.AIM, "stow": ab.CARRY}[cmd], 1.2)
             self.pose = {"stow": "carry"}.get(cmd, cmd)
         elif cmd == "take":
-            if arm.held:
+            if arm.held and item != arm.deck:
                 self.given[arm.held] = time.time() + 20
                 arm.let_go()
+            elif arm.deck:                                      # 약통 자리에서 바로 집어 갔다
+                self.given[arm.deck], arm.deck = time.time() + 20, None
             self.pose = "carry"
         elif cmd == "drop":
             if k := arm.held:

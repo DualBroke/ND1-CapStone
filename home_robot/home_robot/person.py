@@ -48,6 +48,12 @@ class Seer:
         return np.c_[x[free], y[free]]
 
 
+    def open(self, pts):
+        """점마다 벽과 가구에서 far m 넘게 떨어졌는가"""
+        i = np.clip(np.floor((pts[:, 0] - self.m.ox) / self.m.res).astype(int), 0, self.m.occ.shape[1] - 1)
+        j = np.clip(self.m.occ.shape[0] - 1 - np.floor((pts[:, 1] - self.m.oy) / self.m.res).astype(int), 0, self.m.occ.shape[0] - 1)
+        return ~self.far[j, i]
+
     def off_wall(self, pts):
         """지도의 벽과 가구에서 떨어진 점만 (near m)"""
         i = np.floor((pts[:, 0] - self.m.ox) / self.m.res).astype(int)

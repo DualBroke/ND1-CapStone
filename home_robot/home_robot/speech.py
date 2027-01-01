@@ -42,6 +42,8 @@ def report(line, said=()):
         return "아직 멈춘 상태예요." + AGAIN
     if "주무시는 동안" in text:
         return ""                               # 자는 사람을 깨우지 않는다. 할 말은 떠나기 전에 했다
+    if "119 신고 내용을 화면에" in text:
+        return ""                               # 신고할 때, 그리고 곁에 있는 동안 이미 말로 했다
     left = re.sub(r"^(완료|미완료|보고): (못 한 일: 도와드리기\. )?", "", text)
     for s in said:
         left = left.replace(s.strip().rstrip("."), "")

@@ -26,7 +26,7 @@ NOT_FIRE = r"나면|났을 때|난다면|훈련|안 났|꺼졌|보험|예방|연
 HELP = (r"살려|사람 ?살|도와 ?(줘|주세요|달라)[요!. ]*$|넘어졌|넘어져서|쓰러졌|쓰러질 ?것|미끄러졌|못 ?일어나겠|일어날 ?수가? ?없|숨(이|을|도)? ?(안 ?쉬|못 ?쉬|막|차|가)|숨쉬기"
         r"|가슴(이|도)? ?(너무 |많이 )?(아|답답|조)|어지러|토할 ?것|피(가|도) ?(나|많|안 ?멈)|다쳤|다친 것|119|일일구|구급차|응급"
         r"|(머리|배|허리|다리|무릎|팔|손목|발목|몸|속)(이|가|도)? ?(너무 |많이 |갑자기 |계속 )?아(파|프|픈)")
-NOT_HELP = r"면 |으면|프면|훈련|연습|예방|안 ?(아파|다쳤|넘어졌|어지러)|않|괜찮|[할을] ?때|몇 ?번|전에|청소|찾|옮기|치우|드는 ?거|빨래|설거지|했(어|다|는데)\?|번호"      # 급한 일이 아니다
+NOT_HELP = r"면 |으면|프면|훈련|연습|예방|(쓰러졌|넘어졌|다쳤)는지|안 ?(아파|다쳤|넘어졌|어지러)|않|괜찮|[할을] ?때|몇 ?번|전에|청소|찾|옮기|치우|드는 ?거|빨래|설거지|했(어|다|는데)\?|번호"      # 급한 일이 아니다
 BATH_NOW = r"(화장실|소변|대변|오줌|똥|볼일).{0,8}(가고 ?싶|급|마려|마렵|가야|갈래|갈 ?거)|^.{0,6}(쉬|오줌) ?마려|^.{0,4}볼일 ?좀"
 THIRSTY = r"목(이|도)? ?(너무 |좀 |많이 )?(마르|말라|마른|타네|타요)|갈증"
 _Y = r"(약|약은|약을|약도|약통|영양제|혈압약|당뇨약)"
@@ -196,19 +196,20 @@ def offer_medicine(go: str = "") -> str:
     if not yes(heard):
         return "성공: 약은 나중에 드시겠다고 했어요." if heard else "성공: 약을 가져다드릴지 여쭸지만 대답이 없었어요."
     here = r.pose()
-    r.tell("네, 바로 가져올게요.")
+    both = fetch.together()
+    r.tell(f"네, 약통{'과 물컵을 같이' if both else '을 바로'} 가져올게요.")
     skills.VIA["start"] = {"ko": ["부르신 곳"], "x": here[0], "y": here[1], "yaw": here[2]}
-    for step in (lambda: skills.go_to("counter"), lambda: fetch.load_item("medicine"), lambda: fetch.bring("start"), lambda: fetch.hand_over("medicine")):
+    for step in (lambda: skills.go_to("counter"), fetch.load_both if both else lambda: fetch.load_item("medicine"), lambda: fetch.bring("start"), fetch.hand_both if both else lambda: fetch.hand_over("medicine")):
         if (got := step()).startswith("실패"):
             return got
-    if "안 받으셔서" in got:
+    if both or "안 받으셔서" in got:
         return got
     water = offer_water("start")
     return water if water.startswith("실패") else "성공: 약통을 전해 드렸어요. " + water.split(": ", 1)[1]
 
 
 def offer_water(place: str = "start") -> str:
-    """약을 전해 준 뒤 물컵도 필요한지 묻고 가져다준다."""
+    """약만 전해 주었을 때(컵이 늘 비어 있는 집 등) 컵도 필요한지 묻고 가져다준다."""
     from . import fetch
     full = conf()["water"]["cup"]
     if not recent("medicine", 0.3, ("given",)):
@@ -229,11 +230,22 @@ def offer_water(place: str = "start") -> str:
 
 # ---------- 급할 때 ----------
 def help_me(said: str = "") -> str:
-    """넘어졌거나 아프다는 말을 들었을 때: 알림을 띄우고, 사람 곁으로 가서 괜찮은지 확인한다."""
+    """넘어졌거나 아프다는 말을 들었을 때: 사람 곁으로 가서 괜찮은지 확인하고, 안 괜찮으면 119에 신고한다(모의)."""
+    from . import fall
     r = skills.robot
+    called = bool(re.search("119|일일구|구급차|응급", said))
     r.notice(f"[모의] 보호자 알림: \"{said}\"라고 말씀하셨어요 (시연이라 실제로 연락하지 않음)")
+    if called:                                   # 불러 달라고 하셨다: 가기 전에 먼저 신고한다
+        fall.report(f"\"{said}\"라고 함.")
     r.tell("괜찮으세요? 억지로 움직이지 마세요. 지금 갈게요.", volume=100, wait=True)
-    near, fail = go_near("어디 계세요? 거실, 침실처럼 말씀해 주세요.", 100)
+    if (place := place_in(said)) and not skills.stopped():       # "할머니가 거실에 쓰러졌어": 말한 사람이 아니라 그 방으로 간다
+        fail = skills.go_to(place)
+        near = fail.startswith("성공")
+        fail = "" if near or not skills.stopped() else fail
+        if near:
+            r.meet()
+    else:
+        near, fail = go_near("어디 계세요? 거실, 침실처럼 말씀해 주세요.", 100)
     if "(FIRE)" in fail:
         return fail
     if not near and not fail:                    # 대답이 없다: 방마다 가서 불러 본다
@@ -251,17 +263,23 @@ def help_me(said: str = "") -> str:
             if fail or heard:
                 near = bool(heard)
                 break
-    call = "많이 아프거나 숨쉬기 힘들면 119에 전화하세요. 저는 전화를 걸 수 없어요."
+    far = ""
     if skills.stopped():                         # 멈춰 있으라고 한 상태: 말로라도 돕는다
-        r.tell(f"저는 지금 멈춘 상태라 갈 수 없어요. 재개라고 말하면 갈게요. {call}", volume=100, wait=True)
-        return "실패(E_STOP): 안전 정지 상태라 도우러 가지 못하고 말로만 안내했어요."
-    heard, blocked = ask(("옆에 왔어요. " if near else "") + f"{call} 이제 괜찮으세요?", 20, 100)
-    if blocked:
-        return blocked
-    if re.search("괜찮|괜찬|응|네|나아|됐", heard) and not re.search("안 ?괜찮|아니|못|아파", heard):
+        far = "저는 지금 멈춘 상태라 갈 수 없어요. 재개라고 말하면 갈게요. "
+    heard, up = fall.listen((far or ("옆에 왔어요. " if near else "")) + "이제 괜찮으세요? 많이 아프거나 숨쉬기 힘들면 119라고 말해 주세요.", 20)
+    if not heard and not up and not r.urgent():
+        heard, up = fall.listen("제 말 들리세요? 대답이 없으시면 119에 신고할게요.", 12)
+    if r.urgent():
+        return "실패(FIRE): 급한 일이 생겨서 하던 일을 멈췄어요."
+    if up or fall.state(heard) == "fine" or not fall.state(heard) and re.search("응|네|나아", heard):
         r.notice("[알림] 괜찮다고 하셨어요. 그래도 한번 확인해 주세요.")
         r.tell("다행이에요. 천천히 움직이세요. 필요하면 바로 불러 주세요.", wait=True)
-        return "성공: 곁에 가서 괜찮다는 대답을 들었어요."
-    r.notice("[모의] 보호자 알림: " + (f"괜찮은지 묻자 \"{heard}\"라고 하셨어요." if heard else "괜찮은지 물었지만 대답이 없어요.") + " 바로 확인이 필요해요 (실제로 연락하지 않음)")
-    r.tell("화면에 급한 알림을 띄웠어요. 근처에 사람이 있으면 불러 주세요. 저는 여기 있을게요.", volume=100, wait=True)
-    return ("실패(NEED_HELP): " + ("아직 괜찮지 않다고 하셨어요." if heard else "대답이 없어요.") + (" 곁에서 기다리고 있어요." if near else " 계신 곳을 찾지 못했어요.") + " 다른 분이 바로 확인해 주세요.")
+        return f"성공: {'멈춘 상태라 가지는 못하고 말로 여쭸고' if far else '곁에 가서'} 괜찮다는 대답을 들었어요."
+    if not called:
+        fall.report(f"\"{said}\"라고 했고, " + (f"괜찮은지 묻자 \"{heard}\"라고 함." if heard else "괜찮은지 묻자 대답이 없음."))
+    if fall.stay():
+        return "성공: 119에 알렸고(모의), 이제 괜찮으신 것을 확인했어요."
+    if r.urgent():
+        return "실패(FIRE): 급한 일이 생겨서 하던 일을 멈췄어요."
+    return ("실패(NEED_HELP): " + ("아직 괜찮지 않다고 하셨어요." if heard else "대답이 없어요.") + " 119 신고 내용을 화면에 띄웠어요(모의)." +
+            (" 안전 정지 상태라 곁에 가지는 못했어요." if far else " 곁에서 기다리고 있어요." if near else " 계신 곳을 찾지 못했어요.") + " 바로 확인해 주세요.")

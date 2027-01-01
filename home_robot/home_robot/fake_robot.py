@@ -13,9 +13,11 @@ import math
 class FakeRobot:
     def __init__(self, x=-2.0, y=-0.5, answers=None, fail=(), cut=None, obstacle=(), person=None, replies=None, arm=(), hand=False, fire=None):
         self.t, self.person, self.replies, self.told = 0.0, person or (lambda t: None), dict(replies or {}), []
+        self.deck = ""                       # 사람형: 팔 옆 받침에 올린 물건
         self.tray, self.arm_codes = "", None if arm is None else list(arm)      # 팔이 차례로 돌려줄 코드, None이면 팔 없음
         self.hand, self.sim, self.field, self.map, self.sprayed, self.shown, self.route = hand, fire, None, None, False, {}, None
         self.things, self.stop_for_fire = [], False
+        self.down, self.bed = lambda t: None, False      # 쓰러진 사람이 아직 누워 있는가(시각), 침대에 누워 있는가
         if hand or fire:
             from . import fire_model, map_check, paths, rehearse
             self.map = map_check.MapCheck(paths.map_yaml("home"))
@@ -103,6 +105,18 @@ class FakeRobot:
     def person_at(self, sure=False):
         return self.person(self.t)
 
+    def fresh(self):
+        return self.person(self.t) is not None
+
+    def lying(self):
+        return self.down(self.t)
+
+    def in_bed(self):
+        return self.bed
+
+    def beside(self, x, y, yaw, timeout):
+        return self.navigate(x, y, yaw, timeout)
+
     def saw(self, xy):
         pass
 
@@ -148,12 +162,19 @@ class FakeRobot:
         return self.answers.pop(0) if self.answers else None
 
     def arm_state(self):
-        return None if self.arm_codes is None else {"tray": self.tray, "hand": self.hand}
+        return None if self.arm_codes is None else {"tray": self.tray, "hand": self.hand, **({"deck": self.deck} if self.hand else {})}
 
     def arm(self, cmd, item, timeout):
         code = self.arm_codes.pop(0) if cmd == "load" and self.arm_codes else "OK"
         if self.sim:
             self.pass_time({"load": 12.0, "place": 6.0}.get(cmd, 1.5))
+        if cmd == "take" and item and item == self.deck:
+            self.deck = ""
+            return "OK", ""
+        if cmd == "stash":
+            self.tray, self.deck = "", self.tray
+        if cmd == "lift":
+            self.tray, self.deck = self.deck, ""
         if code == "OK" and cmd in ("load", "take", "place", "drop"):
             self.tray = item if cmd == "load" else ""
         return code, ""

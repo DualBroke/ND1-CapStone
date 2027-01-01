@@ -19,6 +19,7 @@ from .paths import meshes
 RADIUS, HEIGHT = 0.22, 1.55
 WHEEL_R, WHEEL_Y = 0.07, 0.17
 ARM = (0.12, 0.0, 0.42)              # 팔 받침의 자리 (로봇 좌표)
+DECK = (0.10, 0.18, 0.435)           # 받침 윗면, 팔 옆의 약통 자리 (윗면의 가운데). 테두리까지 몸의 반지름 + 2 cm 안에 들어온다
 HEAD = (0.045, 0.0, 1.47)            # 머리 센서의 자리
 HEAD_ROWS, HEAD_COLS = 25, 45        # 깊이 센서의 줄, 칸
 HEAD_UP, HEAD_DOWN, HEAD_SIDE = math.radians(22), math.radians(62), math.radians(48)
@@ -30,6 +31,7 @@ CHAIN = [("link1", (0, 0, 0.333), (1, 0, 0, 0)), ("link2", (0, 0, 0), (R2, -R2, 
 HAND = ((0, 0, 0.107), (0.9238795, 0, 0, -0.3826834))
 FINGER_Z, TIP_Z = 0.0584, 0.103
 HELD = ("cup", "medicine", "remote", "extinguisher")
+UNDER = -1.5                         # 약통 자리가 비었을 때: 바닥 밑에 숨긴다
 AWAY = -2.0                          # 손에 들지 않은 물건을 치워 두는 자리 [m] (손 좌표에서 -가 위쪽이라 머리 위). 멀리 두면 로봇이 돌 때 지렛대가 된다
 
 
@@ -108,10 +110,25 @@ def arm_parts(model):
                  else f"<box><size>{' '.join(str(2 * v) for v in s['size'])}</size></box>")
             v = f"<visual name='v'><pose>{at}</pose><geometry>{g}</geometry><material><ambient>{s['rgb']} 1</ambient><diffuse>{s['rgb']} 1</diffuse></material></visual>"
         out += [_light("held_" + name, pose(tip, flip), v), _joint("held_" + name + "_joint", "prismatic", "arm_hand", "held_" + name, "0 0 1")]
+    s = SHAPES["medicine"]                             # 약통 자리에 올려 둔 약통
+    look = f"<material><ambient>{s['rgb']} 1</ambient><diffuse>{s['rgb']} 1</diffuse></material>"
+    v = f"<visual name='v'><geometry><cylinder><radius>{s['size'][0]}</radius><length>{2 * s['size'][1]}</length></cylinder></geometry>{look}</visual>"
+    out += [_light("deck_item", pose((DECK[0], DECK[1], DECK[2] + s["size"][1]), np.eye(3)), v), _joint("deck_item_joint", "prismatic", "base_link", "deck_item", "0 0 1")]
     return out
 
 
-JOINTS = [f"arm_joint{i}" for i in range(1, 8)] + ["arm_left_finger_joint", "arm_right_finger_joint"] + [f"held_{k}_joint" for k in HELD]
+def deck_look():
+    """약통 자리: 둥근 판과 낮은 테두리. 보이기만 한다"""
+    teal = "<material><ambient>0.10 0.66 0.62 1</ambient><diffuse>0.10 0.66 0.62 1</diffuse></material>"
+    out = f"<visual name='deck'><pose>{DECK[0]} {DECK[1]} {DECK[2] - 0.01} 0 0 0</pose><geometry><cylinder><radius>0.046</radius><length>0.02</length></cylinder></geometry>{teal}</visual>"
+    for k in range(8):
+        a = k * math.pi / 4
+        out += (f"<visual name='deck_rim{k}'><pose>{DECK[0] + 0.045 * math.cos(a):.4f} {DECK[1] + 0.045 * math.sin(a):.4f} {DECK[2] + 0.008} 0 0 {a:.4f}</pose>"
+                f"<geometry><box><size>0.006 0.040 0.016</size></box></geometry>{teal}</visual>")
+    return out
+
+
+JOINTS = [f"arm_joint{i}" for i in range(1, 8)] + ["arm_left_finger_joint", "arm_right_finger_joint"] + [f"held_{k}_joint" for k in HELD] + ["deck_item_joint"]
 
 
 def human_sdf(model=None, mu=1.5, scan_sd=0.01, camera=False):
@@ -144,7 +161,7 @@ def human_sdf(model=None, mu=1.5, scan_sd=0.01, camera=False):
 <collision name='lower'><pose>0 0 0.315 0 0 0</pose><geometry><cylinder><radius>0.21</radius><length>0.21</length></cylinder></geometry></collision>
 <collision name='chest'><pose>-0.145 0 0.83 0 0 0</pose><geometry><box><size>0.12 0.34 0.8</size></box></geometry></collision>
 <collision name='head'><pose>-0.08 0 1.425 0 0 0</pose><geometry><sphere><radius>0.125</radius></sphere></geometry></collision>
-{casters}{_mesh('body', body)}{base}
+{casters}{_mesh('body', body)}{base}{deck_look() if links else ''}
 <sensor name='head_depth' type='ray'><pose>{HEAD[0]} {HEAD[1]} {HEAD[2]} 0 0 0</pose><update_rate>8</update_rate><always_on>1</always_on>
 <ray><scan><horizontal><samples>{HEAD_COLS}</samples><min_angle>{-HEAD_SIDE}</min_angle><max_angle>{HEAD_SIDE}</max_angle></horizontal>
 <vertical><samples>{HEAD_ROWS}</samples><min_angle>{-HEAD_DOWN}</min_angle><max_angle>{HEAD_UP}</max_angle></vertical></scan>

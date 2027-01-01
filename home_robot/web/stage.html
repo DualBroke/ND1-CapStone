@@ -142,7 +142,7 @@ function frame(t) {
   });
   g.fillStyle = "rgba(255,255,255,.55)"; for (const [x, y] of D.scan) g.fillRect(px(x) - 1, py(y) - 1, 2, 2);
   trail(g); ghosts(g, t); things(g, t); fire(g, t);
-  if (D.person) { who = ease(who, D.person); body(g, who, C.person, "사람", D.person.mode === "lie"); }
+  if (D.person) { who = ease(who, D.person); if (D.person.mode === "fall") fallen(g, who, t); else body(g, who, C.person, "사람", D.person.mode === "lie"); }
   if (D.pose) { pose = ease(pose, { x: D.pose[0], y: D.pose[1], yaw: D.pose[2] }); sight(g, pose); body(g, pose, C.robot, "로봇"); }
 }
 function ease(a, b) {
@@ -161,6 +161,13 @@ function body(g, p, c, name, lying) {
   g.fillStyle = c; g.strokeStyle = "#fff"; g.lineWidth = 2.5; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill(); g.stroke();
   if (!lying) { g.fillStyle = "#fff"; g.beginPath(); g.moveTo(r * .78, 0); g.lineTo(r * .05, -r * .46); g.lineTo(r * .05, r * .46); g.fill(); } g.restore();
   g.font = "600 15px 'Segoe UI','Malgun Gothic'"; g.lineWidth = 4; g.strokeStyle = "rgba(8,12,16,.85)"; g.strokeText(name, 0, r + 12); g.fillStyle = C.ink; g.fillText(name, 0, r + 12); g.restore();
+}
+function fallen(g, p, t) {
+  const a = px(p.x), b = py(p.y), c = px(p.x + 1.4 * Math.cos(p.yaw)), d = py(p.y + 1.4 * Math.sin(p.yaw)), r = Math.max(7, .15 * S);
+  g.save(); g.lineCap = "round"; g.globalAlpha = .35 + .3 * Math.sin(t / 250); g.strokeStyle = C.critical; g.lineWidth = 2 * r + 14; g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.stroke();
+  g.globalAlpha = 1; g.strokeStyle = C.person; g.lineWidth = 2 * r; g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.stroke();
+  g.fillStyle = "#fff"; g.beginPath(); g.arc(c, d, r * .8, 0, 7); g.fill();
+  const x = (a + c) / 2, y = Math.max(b, d) + r + 16; g.font = "600 15px 'Segoe UI','Malgun Gothic'"; g.lineWidth = 4; g.strokeStyle = "rgba(8,12,16,.85)"; g.strokeText("쓰러진 사람", x, y); g.fillStyle = C.ink; g.fillText("쓰러진 사람", x, y); g.restore();
 }
 function ghosts(g, t) {
   const m = D.brain && D.brain.rehearsal; if (!m || m.kind !== "trip") return;

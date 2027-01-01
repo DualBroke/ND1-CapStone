@@ -254,18 +254,24 @@ def daily_use():
     base = {"missing": [], "feasible": True, "reason": ""}
     dose = lambda: {**base, "steps": [("fetch", "none")], "items": ["medicine"]}      # noqa: E731
     for name, opt, want, words in [
-            ("약만 받고 물은 괜찮다고 함", {"replies": {0: "받았어", 1: "아니 괜찮아"}}, "완료", "물은 괜찮다고"), ("물도 가져다드림", {"replies": {0: "받았어", 1: "응 가져다줘", 2: "고마워"}}, "완료", "물컵도 전해"),
-            ("물이 필요한지 대답이 없음", {"replies": {0: "받았어"}}, "완료", "대답이 없었어요"), ("작업대에 컵이 없음", {"replies": {0: "받았어", 1: "응"}, "arm": ["OK", "NO_ITEM"]}, "미완료", "확인한 일: 물건 집기, 물건 전해 주기"),
-            ("약을 도로 가져가라고 함", {"replies": {0: "이따 먹을게"}}, "완료", "도로 갖다 놓았어요")]:
+            ("한 번에 둘 다 꺼내 감", {"replies": {0: "둘 다 받았어"}}, "완료", "약통과 물컵을 함께 전해"), ("둘 다 받음", {"replies": {0: "받았어", 1: "고마워"}}, "완료", "약통과 물컵을 함께 전해"), ("물은 됐다고 함", {"replies": {0: "물은 됐어", 1: "받았어"}}, "완료", "약통을 전해 드리고, 물컵은 안 받으셔서"),
+            ("약은 이따 드시겠다고 함", {"replies": {0: "받았어", 1: "이따 먹을게"}}, "완료", "물컵은 드렸고, 약통은 안 받으셔서"), ("작업대에 컵이 없음", {"replies": {0: "받았어"}, "arm": ["OK", "NO_ITEM"]}, "완료", "컵은 가져오지 못했어요"),
+            ("둘 다 안 받음", {"replies": {0: "필요 없어", 1: "이따 먹을게"}}, "완료", "약통과 물컵을 작업대에 도로"), ("아무도 안 가져감", {}, "미완료", "약통과 물컵을 가져왔지만"), ("약통이 없음", {"arm": ["NO_ITEM"]}, "미완료", "작업대에 약통이 없어요")]:
         log.unlink(missing_ok=True)
         r = FakeRobot(hand=True, person=lambda t: (-1.5, -0.5), **opt)
         skills.bind(r)
         out = quiet(planner.execute, "약", dose())
-        check(f"약과 물: {name} -> {out}", out.startswith(want) and words in out.replace("물건 싣기", "물건 집기"), r.told)
+        trips = sum(math.dist(p, (4.2, 0.9)) < 0.3 for p in r.trace)
+        check(f"약과 물: {name} -> {out}", out.startswith(want) and words in out and not r.tray and not r.deck and (trips == 1 or "도로" in out), (r.told, r.trace, r.tray, r.deck))
+    log.unlink(missing_ok=True)
+    r = FakeRobot(hand=True, person=lambda t: (-1.5, -0.5), replies={0: "받았어", 1: "받았어", 2: "받았어"})
+    skills.bind(r)
+    out = quiet(planner.execute, "약이랑 리모컨이랑 컵", {**base, "steps": [("fetch", "none")] * 3, "items": ["medicine", "remote", "cup"]})
+    check(f"셋을 시키면 두 번에 -> {r.told[0][2]} {out}", "약통과 물컵을 같이, 리모컨" in r.told[0][2] and out.startswith("완료") and sum(math.dist(p, (4.2, 0.9)) < 0.3 for p in r.trace) == 2, (r.told, r.trace))
     for ans, want in ((["아니"], "하지 않음"), (["응 또 줘"], "완료"), ([], "하지 않음")):
         log.unlink(missing_ok=True)
         care.write("given", "medicine")
-        r = FakeRobot(hand=True, person=lambda t: (-1.5, -0.5), answers=list(ans), replies={0: "받았어", 1: "아니"})
+        r = FakeRobot(hand=True, person=lambda t: (-1.5, -0.5), answers=list(ans), replies={0: "받았어", 1: "받았어"})
         skills.bind(r)
         out = quiet(planner.execute, "약", dose())
         check(f"약을 또 달라고 함, {ans} -> {out}", out.startswith(want), r.told)
@@ -297,7 +303,7 @@ def daily_use():
         r = FakeRobot(-2.0, -1.5, hand=True, **opt)
         skills.bind(r)
         out = quiet(planner.execute, "[도움]", planner.help_order("넘어졌어"))
-        check(f"급할 때: {name} -> {out}", out.startswith(want) and r.told[0][1] == 100 and any("119" in x[2] for x in r.told), r.told)
+        check(f"급할 때: {name} -> {out}", out.startswith(want) and r.told[0][1] == 100 and any("119" in x[2] for x in r.told) and any("119 신고 화면" in x[2] for x in r.told) == (want == "미완료"), r.told)
     r = FakeRobot(person=far)
     r.state = {"level": "STOP", "reason": "USER_STOP", "latched": True}
     skills.bind(r)

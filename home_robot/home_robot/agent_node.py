@@ -35,16 +35,17 @@ from sensor_msgs.msg import LaserScan, PointCloud2
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener
 
-from . import agent, assist, care, fire, order, planner, rehearse, skills, when
+from . import agent, assist, care, fall, fire, order, planner, rehearse, skills, when
 from . import fire_model as fm
 from .demo_time import datetime
 from .human_model import HEAD
 from .map_check import THROUGH_MAX, MapCheck
 from .overhead import Overhead
 from .paths import robot_name
-from .person import Seer, people
+from .person import Seer, blobs, people
 from .speaker import seconds
 from .stopwords import is_resume, is_stop
+from .things import known
 
 def wait(future, timeout):
     """다른 스레드가 spin하는 동안 future가 끝나기를 기다린다."""
@@ -367,6 +368,33 @@ class RosRobot:
         p = self.node.person
         return p[:2] if p and self.now() - p[2] < 600 and (self.node.person_sure or not sure) else None
 
+    def fresh(self):
+        """사람을 지금 보고 있는가"""
+        return self.node.person is not None and self.now() - self.node.person[2] < 3.0
+
+    def lying(self):
+        """쓰러진 사람이 아직 누워 있는가. 모르면 None"""
+        return self.node.falls.lying(self.now(), self.pose()) if self.node.falls else None
+
+    def in_bed(self):
+        """침대에 사람이 누워 있는가: 침대 쪽을 보고, 매트리스보다 높이 솟은 것을 센다 (침대 머리판 쪽은 뺀다)"""
+        for name, x0, x1, y0, y1 in known():
+            if name == "침대":
+                self.face((x0 + x1) / 2, (y0 + y1) / 2)
+                time.sleep(1.5)
+                p = self.node.head_pts
+                ok = (p[:, 0] > x0 + 0.1) & (p[:, 0] < x1 - 0.1) & (p[:, 1] > y0 + 0.3) & (p[:, 1] < y1 - 0.05) & (p[:, 2] > 0.50) & (p[:, 2] < 0.85)
+                return bool(ok.sum() >= 4)
+        return False
+
+    def beside(self, x, y, yaw, timeout):
+        """쓰러진 사람 곁으로 간다. 비켜 달라고 하지 않고 Nav2가 찾은 길로 바로 간다. 사람의 몸은 LiDAR에 보여 길에서 빠진다"""
+        def goal(_trace):
+            g = NavigateToPose.Goal()
+            g.pose = self.stamped(x, y, yaw)
+            return g
+        return self.drive(self.to_pose, goal, timeout, end=(x, y))[:2]
+
     def notice(self, text):
         self.node.report(text)
         self.brain(notice=text)
@@ -389,8 +417,9 @@ class RosRobot:
             self.node.pub_vel.publish(Twist())
             time.sleep(0.0 if sec else 0.05)
 
-    def face(self, x, y):
-        self.spin(lambda: math.remainder(math.atan2(y - self.pose()[1], x - self.pose()[0]) - self.pose()[2], 2 * math.pi))
+    def face(self, x, y, go=lambda: True):
+        """(x, y) 쪽으로 돈다. go()가 False가 되면 그만둔다"""
+        self.spin(lambda: None if not go() else math.remainder(math.atan2(y - self.pose()[1], x - self.pose()[0]) - self.pose()[2], 2 * math.pi))
 
     def meet(self):
         """급할 때: 사람을 방금 보지 못했으면 곁에 다리처럼 보이는 것을 하나씩 돌아보고, 키까지 맞으면 사람으로 잡는다"""
@@ -802,6 +831,12 @@ class AgentNode(Node):
         self.create_subscription(LaserScan, "/scan", lambda m: setattr(self, "scan", m),
                                  qos_profile_sensor_data, callback_group=self.group)
         self.robot = RosRobot(self)
+        c = fall.conf()
+        self.falls = fall.Watch(self.robot.seer, [*self.robot.over_head.furniture, *c["fall"]["lie_ok"]]) if self.robot.human and c["fall"]["watch"] else None
+        self.checkin, self.fell_at, self.behind, self.head_pts = c["checkin"], -1e9, 0, np.zeros((0, 3))
+        self.peek = False                # 낯선 것을 돌아보는 중
+        self.at, self.settled = None, -1e9      # 로봇의 마지막 자리, 위치를 새로 잡은 뒤 이때까지는 보지 않는다
+        self.met = None                  # 사람을 마지막으로 보거나 들은 때
         skills.bind(self.robot)
         agent.say, agent.timed = self.progress, self.llm_time
         self.get_logger().info(f"에이전트 시작 (모델 {agent.MODEL}, 기록 {agent.LOG})")
@@ -825,7 +860,18 @@ class AgentNode(Node):
         who = [p[:2] for p in r.people(near=True)]
         old, now, me = self.person, r.now(), r.pose()
         pts = np.frombuffer(bytes(msg.data), np.float32).reshape(-1, msg.point_step // 4)[:, :3]
+        if me and self.at and math.dist(me[:2], self.at) > 0.5:      # 위치를 새로 잡았다: 전에 본 사람의 자리는 틀린 좌표다. 스캔과 위치가 맞을 때까지 1초 쉰다
+            self.person, self.person_sure, self.peek, self.settled = None, False, False, now + 1.0
+            old = None
+        self.at = me[:2] if me else self.at
+        if 0 < self.settled - now < 1.5:
+            return
         c, s = math.cos(pose[2]), math.sin(pose[2])
+        if self.falls and me and now - self.fell_at > 0.3 or now < self.fell_at:
+            self.fell_at, p = now, pts[np.isfinite(pts).all(1)]
+            self.head_pts = np.stack([pose[0] + c * p[:, 0] - s * p[:, 1], pose[1] + s * p[:, 0] + c * p[:, 1], HEAD[2] + p[:, 2]], 1)
+            if body := self.falls.add(now, self.head_pts, me):
+                self.on_fall(body)
         up = pts[np.isfinite(pts).all(1) & (pts[:, 2] > 1.1 - HEAD[2]) & (pts[:, 2] < 1.95 - HEAD[2])]
         high = r.seer.off_wall(np.stack([pose[0] + c * up[:, 0] - s * up[:, 1], pose[1] + s * up[:, 0] + c * up[:, 1]], 1))      # 받침 뒤의 벽을 사람의 키로 세지 않는다
         # 화분이나 의자 다리도 LiDAR에는 사람 다리처럼 보인다. 마지막으로 본 자리에서 이어지는 것은 같은 사람으로 치고,
@@ -848,6 +894,7 @@ class AgentNode(Node):
             if sure and (not self.person_sure or old is None or math.dist(min(near)[1][:2], old[:2]) > 1.0):
                 self.get_logger().info(f"사람을 봄: ({min(near)[1][0]:.2f}, {min(near)[1][1]:.2f}), 로봇 자리 {[round(v, 2) for v in pose]}")
             self.person_sure = sure
+            self.met = now if sure else self.met
             self.person, self.person_left = (*map(float, min(near)[1][:2]), now), False
         elif old and now - old[2] > 1.5 and me and 0.4 < math.dist(me[:2], old[:2]) < 2.5 and r.map.open_line(me[:2], old[:2], 0.3):
             self.person_left = True                # 그 자리가 보이는데 사람이 없다
@@ -882,13 +929,61 @@ class AgentNode(Node):
         self.run(f"[화재] {'불이 났다는 말' if room == 'none' else skills.ko(room) + ' 경보'}", planner.fire_order(room))
         self.alarm_until = self.robot.now() + 60
 
-    def help(self, text):
+    def help(self, text, todo):
         """하던 일이 멈추기를 기다렸다가 도우러 간다"""
         self.interrupt.set()
         self.busy.acquire()
         self.urgent = self.calling = False
         self.next = None
-        self.run("[도움] " + text, planner.help_order(text))
+        if self.falls and self.falls.body and self.robot.now() - self.falls.body["t"] > 5:
+            self.falls.body = None               # 전에 본 것
+        self.run("[도움] " + text, todo)
+        if self.falls:                           # 같은 자리를 바로 또 묻지 않는다
+            self.falls.hush(self.robot.now())
+
+    def on_fall(self, body):
+        """바닥에 쓰러진 사람을 봤다. 하던 일을 멈추고 돕는다"""
+        if self.calling or self.robot.job.startswith("[도움]") and self.busy.locked() or self.pose_missing():
+            return
+        self.get_logger().info(f"바닥에 누운 몸: {body}, 로봇 자리 {[round(v, 2) for v in self.robot.pose()]}")
+        agent.log("fall", body=body)
+        if self.urgent or self.robot.job.startswith("[화재]") and self.busy.locked():      # 불이 먼저다: 알리기만 한다
+            self.robot.notice(f"[모의] 119 신고: 불이 난 집의 {fall.where(body['x'], body['y'])} 근처 바닥에 쓰러진 사람이 있음 (시연이라 실제로 걸지 않음)")
+            self.falls.hush(self.robot.now())
+            return
+        self.calling = self.urgent = True
+        threading.Thread(target=self.help, args=("바닥에 쓰러진 사람을 봄", planner.fall_order(body)), daemon=True).start()
+
+    def glance(self):
+        """쉬는 동안 LiDAR에 낯선 것이 나타나면 그쪽으로 한 번 돌아본다: 머리 센서는 앞만 보므로, 옆이나 뒤에서 쓰러지면 모른다"""
+        r = self.robot
+        if not self.falls or self.safety.get("latched") or not (me := r.pose()) or 0 < self.settled + 2 - r.now() < 4:
+            return
+        who = self.person[:2] if self.person and r.now() - self.person[2] < 3 else None      # 지금 보고 있는 사람
+        pts = r.strange()
+        spot = self.falls.hint([b for b in blobs(pts) if not who or math.dist(b[:2], who) > 0.6] + fall.spread(pts), me[:2], r.now())
+        behind = who and self.person_sure and abs(math.remainder(math.atan2(who[1] - me[1], who[0] - me[0]) - me[2], 2 * math.pi)) > math.radians(45)
+        self.behind = self.behind + 1 if behind and not self.busy.locked() else 0
+        if not spot and self.behind >= 10:       # 아는 사람이 계속 등 뒤에 있다: 쉬는 동안은 그쪽을 보고 있는다
+            spot, self.behind = who, 0
+        back = who if self.person_sure and spot != who else None
+        if spot and self.busy.acquire(blocking=False):
+            self.get_logger().info(f"낯선 것 쪽으로 돌아봄: ({spot[0]:.2f}, {spot[1]:.2f})")
+            self.peek = True                     # 그사이 시키는 말이 오면 바로 그만둔다 (on_command)
+
+            def look():
+                try:
+                    go = lambda: self.peek and not self.urgent      # noqa: E731
+                    r.face(*spot, go=go)
+                    end = r.now() + 4.0          # 쓰러진 몸인지 알려면 3초는 봐야 한다
+                    while back and go() and r.now() < end:
+                        time.sleep(0.1)
+                    if back:                     # 보던 사람 쪽으로 다시 돌아선다
+                        r.face(*back, go=go)
+                finally:
+                    self.peek = False
+                    self.busy.release()
+            threading.Thread(target=look, daemon=True).start()
 
     def put_off(self, text):
         """바쁠 때 들은 부탁을 적어 둔다. 시키는 말이 아니면 넘긴다"""
@@ -925,6 +1020,7 @@ class AgentNode(Node):
 
     def on_command(self, msg):
         text = msg.data.strip()
+        self.met = self.robot.now()
         if not text or is_stop(text) or is_resume(text):
             return                       # 정지와 재개는 safety_guard가 처리한다
         if (q := order.quick(text)) and q["steps"][0][0] == "fire" and not self.urgent and self.alarm_until < self.robot.now():
@@ -937,7 +1033,7 @@ class AgentNode(Node):
                 self.robot.notice(f"[모의] 보호자 알림: 불이 난 중에 \"{text}\"라고 말씀하셨어요 (실제로 연락하지 않음)")
                 return
             self.calling = self.urgent = True        # 넘어졌거나 아프다: 하던 일을 멈추고 간다
-            threading.Thread(target=self.help, args=(text,), daemon=True).start()
+            threading.Thread(target=self.help, args=(text, planner.help_order(text)), daemon=True).start()
             return
         if when.asks_now(text):          # 시각은 하던 일을 멈추지 않고, 안전 정지 중에도, LLM 없이 바로 알려 준다
             said = when.now_spoken()
@@ -958,7 +1054,12 @@ class AgentNode(Node):
             self.next = text
             self.interrupt.set()
             return
-        if not self.busy.acquire(blocking=False):
+        if self.peek:
+            self.peek = False
+            free = self.busy.acquire(timeout=2.0)
+        else:
+            free = self.busy.acquire(blocking=False)
+        if not free:
             self.put_off(text)
             return
         threading.Thread(target=self.run, args=(text,), daemon=True).start()
@@ -972,6 +1073,8 @@ class AgentNode(Node):
         if not assist.ready_alarms():
             if self.waiting and self.busy.acquire(blocking=False):      # 바쁠 때 부탁한 일을 이제 한다
                 threading.Thread(target=self.run, args=(self.waiting.pop(0),), daemon=True).start()
+            elif not self.waiting:
+                self.glance()
             return
         if not self.busy.acquire(blocking=False):
             return
@@ -986,6 +1089,7 @@ class AgentNode(Node):
     def check_reminders(self):
         """일정이 다가오면 말로 알려 준다 (house.yaml의 remind분 전)"""
         now, ahead = datetime.now(), fire.home()["remind"]
+        self.check_in(now)
         for t, what in assist.events(now.date()) if ahead else []:
             if not t:
                 continue
@@ -996,6 +1100,16 @@ class AgentNode(Node):
                 self.robot.tell(f"{left}분 뒤에 {what} 일정이 있어요.")
             if -30 < left <= 0 and re.search("약(?!속)", what) and (now.date(), t, "지금") not in self.reminded and not self.pose_missing():
                 self.take_time(what, (now.date(), t, "지금"))
+
+    def check_in(self, now):
+        """낮에 오래 아무도 보지도 듣지도 못했으면 집을 돌며 안부를 확인한다 (house.yaml의 checkin)"""
+        c, t = self.checkin, self.robot.now()
+        self.met = t if self.met is None or t < self.met else self.met
+        if not self.falls or not c["minutes"] or not c["from"] <= now.hour < c["to"] or t - self.met < 60 * c["minutes"] or self.safety.get("latched") or self.pose_missing():
+            return
+        if self.busy.acquire(blocking=False):
+            self.met = t
+            threading.Thread(target=self.run, args=(f"[안부] {c['minutes']}분 동안 아무도 못 봄", planner.checkin_order()), daemon=True).start()
 
     def take_time(self, what, key):
         """약 시간이 됐다. 손이 있는 로봇은 사람에게 가서 가져다줄지 묻는다. 바쁘면 20초 뒤에 다시 본다"""

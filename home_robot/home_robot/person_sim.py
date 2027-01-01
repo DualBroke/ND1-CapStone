@@ -2,6 +2,7 @@
 
 /sim/person 으로 시킨다:  ros2 topic pub --once /sim/person std_msgs/msg/String "data: stand"
   lie 침대에 눕기 · stand 침대 옆에 서기 · follow 로봇 뒤를 따라 걷기 · wait 그 자리에 서 있기
+  fall 그 자리에 말없이 쓰러지기 (wait, walk, follow로 다시 일어남)
   at X Y 그 자리에 놓기 · walk X,Y;X,Y 그 점들을 지나 걷기 · speed V 걷는 속도 [m/s]
 /sim/person_state 로 정답 위치를 알린다. 사람은 다리 두 개(반지름 5 cm)와 몸통으로 된 모형이다.
 """
@@ -27,6 +28,12 @@ GAP, SPEED = 0.8, 0.3                    # 로봇과 두는 거리 [m], 걷는 �
 JUMP = 0.5                               # 로봇의 자리가 한 번에 이만큼 바뀌면 순간 이동한 것이다 [m]
 RISE = 2.0                               # 눕거나 일어나는 데 걸리는 시간 [s]
 FLAT = (0.5, 0.5, -0.5, 0.5)             # 누운 방향 (w, x, y, z): 천장을 보고, 머리는 -y 쪽
+
+
+def down(a):
+    """바닥에 등을 대고 누운 방향. 머리는 발에서 a 쪽"""
+    c, s, h = math.cos(a / 2), math.sin(a / 2), math.sqrt(0.5)
+    return -s * h, c * h, s * h, c * h           # z축 a 회전 · y축 90도 회전 · z축 180도 회전
 
 
 def between(a, b, u):
@@ -89,8 +96,13 @@ class PersonSim(Node):
         elif c == "at":
             self.x, self.y = map(float, a[0].split()[:2])
         self.seen = None
+        if c == "fall" and self.mode != "fall":      # 뒤로 넘어진다. 벽에 걸리면 누울 자리가 있는 쪽으로
+            turns = [math.pi, 0.0, math.pi / 2, -math.pi / 2, *(k * math.pi / 6 for k in range(12))]
+            hit = lambda a: any(math.dist((self.x + d * math.cos(a), self.y + d * math.sin(a)), self.robot) < 0.55 for d in (0.3, 0.6, 0.9, 1.2, 1.5))      # noqa: E731  로봇 위로 넘어지지 않는다
+            room = [(0.0 if hit(self.yaw + k) else min(1.7, self.walls.reach(self.x, self.y, self.yaw + k)), -i, self.yaw + k) for i, k in enumerate(turns)]
+            self.yaw = max(room)[2]
         self.path = [tuple(map(float, p.split(","))) for p in a[0].split(";")] if c == "walk" else []
-        if (c == "stand") != (self.mode == "stand") and "lie" in (c, self.mode):
+        if (c == "stand") != (self.mode == "stand") and "lie" in (c, self.mode) or c != "at" and c != self.mode and "fall" in (c, self.mode):
             self.turning = self.get_clock().now().nanoseconds * 1e-9, self.body
         self.mode = c
 
@@ -104,7 +116,7 @@ class PersonSim(Node):
             return
         dt, self.last = min(0.2, now - (self.last or now)), now
         step = self.speed * dt
-        if self.mode in ("follow", "walk"):
+        if self.mode in ("follow", "walk") and not self.turning:
             while self.path and step > 0:
                 if self.mode == "follow" and math.dist((self.x, self.y), self.robot) < GAP:
                     break
@@ -120,9 +132,11 @@ class PersonSim(Node):
                     step = 0
         s = EntityState(name="person", reference_frame="world")
         p, q = ((self.x, self.y, 0.52), FLAT) if self.mode == "lie" else ((self.x, self.y, 0.0), (math.cos(self.yaw / 2), 0.0, 0.0, math.sin(self.yaw / 2)))
+        if self.mode == "fall":
+            p, q = (self.x, self.y, 0.16), down(self.yaw)
         if self.turning:
             t0, (p0, q0) = self.turning
-            u = min(1.0, max(0.0, (now - t0) / RISE))
+            u = min(1.0, max(0.0, (now - t0) / (1.0 if self.mode == "fall" else RISE)))
             u, self.turning = u * u * (3 - 2 * u), self.turning if u < 1 else None
             p, q = tuple(a + u * (b - a) for a, b in zip(p0, p)), between(q0, q, u)
         self.body = p, q

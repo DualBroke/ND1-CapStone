@@ -3,7 +3,7 @@
   bash tools/run_human.sh                  # 전부 (여러 벌 동시)
   python3 tools/human_check.py f1 h1       # 켜 둔 시뮬레이션에서 고른 것만
 f1 컵 가져다주기 · h1 매달린 등을 비켜 안내 · h2 튀어나온 선반 · w1 깨우고 일정, 약까지 · b1 가스레인지 불 · b2 콘센트 불, 이동 중 경보
-p1 길을 막은 사람 · c1 요리하는 열은 불이 아님 · z1 "이제 잘게": 충전소에서 기다리다 깨우러 감 · k1 미끄러운 화장실에 들어갔다 나오기 · k2 화장실 문 앞까지 안내 · m1 약과 물, 두 번째 약은 되묻기 · m2 넘어졌다는 말에 하던 일을 멈추고 도우러 감 · m3 바쁠 때 부탁은 나중에 · m4 약 시간이 되면 먼저 찾아옴(CAPSTONE_CLOCK=07:58로 켠다) · q1 이유와 온도, 이동 중에 시각 묻기 · t1 여러 곳을 오가며 예행연습의 예상과 실제 비교
+p1 길을 막은 사람 · c1 요리하는 열은 불이 아님 · z1 "이제 잘게": 충전소에서 기다리다 깨우러 감 · k1 미끄러운 화장실에 들어갔다 나오기 · k2 화장실 문 앞까지 안내 · m1 약과 물을 한 번에, 두 번째 약은 되묻기 · m2 넘어졌다는 말에 하던 일을 멈추고 도우러 감 · m3 바쁠 때 부탁은 나중에 · m4 약 시간이 되면 먼저 찾아옴(CAPSTONE_CLOCK=07:58로 켠다) · d1 말없이 쓰러지고 대답이 없음: 119(모의) · d2 등 뒤에서 쓰러짐: 돌아보고, 괜찮다고 하면 그만둠 · d3 이동 중에 쓰러진 사람을 봄 · d4 침대에 누운 사람은 쓰러진 것이 아님, 안부 확인 · q1 이유와 온도, 이동 중에 시각 묻기 · t1 여러 곳을 오가며 예행연습의 예상과 실제 비교
 s1 이동 중 "멈춰"와 비상정지 · s2 갑자기 나타난 상자 · s3 되묻기와 거절
 """
 import json
@@ -76,8 +76,15 @@ def restock():
 
 def setup(robot=LIVING, who=BEHIND):
     restock()
+    if P.get("mode") and n.dist_to(who) < 0.9:      # 로봇 위에 사람을 놓지 않는다: 부딪힌 것으로 알고 멈춘다
+        n.reset(*robot)
     person("at %.2f %.2f" % who)
-    n.reset(*robot)
+    for _ in range(6):                          # 로봇이 낯선 것을 돌아보느라 돌고 있을 때 옮기면 방향이 틀어진 채 시작한다: 멈춰 있을 때까지 다시 놓는다
+        n.reset(*robot)
+        time.sleep(0.7)
+        x, y, a, v, w = n.truth()
+        if abs(w) < 0.03 and abs(math.remainder(a - robot[2], 2 * math.pi)) < 0.05:
+            break
     P["mode"] = ""
 
 
@@ -129,11 +136,11 @@ def w1():
     first = n.wait_report(prefix=("로봇>",), timeout=60) or ""
     on_word("일어나", lambda: person("stand"))
     on_word("약통을 가져다드릴까요", lambda: n.say("응 가져다줘"))
-    on_word("받았어라고", lambda: n.say("받았어"))
-    on_word("물도 가져다드릴까요", lambda: n.say("아니 괜찮아"))
+    on_word("먼저 물컵을", lambda: n.say("받았어"))
+    on_word("약통이에요", lambda: n.say("받았어"))
     rep = do(None, 400)
     return {"W1 깨우고 일정 안내, 약까지": first.startswith("로봇> 완료") and rep.startswith("로봇> 완료") and P["mode"] == "stand" and any("일정이" in w for w in words())
-            and ("전해 드렸어요" in rep or not any("약통을" in w for w in words()))}
+            and ("함께 전해 드렸어요" in rep or not any("약통을" in w for w in words()))}
 
 
 def z1():
@@ -170,11 +177,10 @@ def m4():
     n.say("충전하러 가")
     do(None, 200)
     on_word("약통을 가져다드릴까요", lambda: n.say("응 가져다줘"))
-    on_word("약통을 가져왔어요", lambda: n.say("받았어"))
-    on_word("물도 가져다드릴까요", lambda: n.say("응"))
-    on_word("컵을 가져왔어요", lambda: n.say("고마워"))
+    on_word("먼저 물컵을", lambda: n.say("받았어"))
+    on_word("약통이에요", lambda: n.say("고마워"))
     rep = do(None, 420)
-    return {"M4 약 시간에 먼저 찾아와 약과 물을 챙김": rep.startswith("로봇> 완료") and "약통을 전해 드렸어요" in rep and "물컵도" in rep}
+    return {"M4 약 시간에 먼저 찾아와 약과 물을 챙김": rep.startswith("로봇> 완료") and "함께 전해 드렸어요" in rep}
 
 
 def wet(goal, who_at, robot):
@@ -222,12 +228,18 @@ def k2():
 
 
 def m1():
-    """약만 들고 오면 드실 수 없다: 물도 여쭙고 가져온다. 금방 또 달라고 하면 되묻는다"""
+    """약만 들고 오면 드실 수 없다: 약통은 받침에, 물컵은 손에 들고 한 번에 가져온다. 금방 또 달라고 하면 되묻는다"""
     setup(LIVING, (-2.4, 1.2))
-    on_word("약통을 가져왔어요", lambda: n.say("받았어"))
-    on_word("물도 가져다드릴까요", lambda: n.say("응 가져다줘"))
-    on_word("컵을 가져왔어요", lambda: n.say("고마워"))
-    rep = do("약 가져다줘", 400)
+    on_word("먼저 물컵을", lambda: n.say("받았어"))
+    on_word("약통이에요", lambda: n.say("고마워"))
+    trips, t0 = [False, 0], time.time()
+
+    def watch():                                   # 작업대 앞에 몇 번 갔는가
+        there = n.dist_to(lib.place_xy("counter")) < 0.5
+        trips[1] += there and not trips[0]
+        trips[0] = there
+    rep = do("약 가져다줘", 400, watch)
+    print(f"    작업대에 간 횟수 {trips[1]}, {time.time() - t0:.0f}초")
     print("   ", (log_dir() / "care.json").read_text(encoding="utf-8").replace("\n", " "))
     n.say("약 먹었어")
     time.sleep(2)
@@ -236,7 +248,7 @@ def m1():
     n.say("아니")
     no = n.wait_report(prefix=("로봇>",), timeout=60) or ""
     print("   ", ask, "|", no)
-    return {"M1 약을 드린 뒤 물도 가져다드림": rep.startswith("로봇> 완료") and "물컵도 전해" in rep and n.dist_to((P["x"], P["y"])) < 1.3,
+    return {"M1 약과 물을 한 번에 가져다드림": rep.startswith("로봇> 완료") and "함께 전해" in rep and trips[1] == 1 and n.dist_to((P["x"], P["y"])) < 1.3,
             "M1 약을 또 달라고 하면 되묻고 그만둠": "드셨다고 하셨어요" in ask and "하지 않음" in no}
 
 
@@ -271,6 +283,83 @@ def m3():
     return {"M3 바쁠 때 부탁한 일을 마친 뒤에 함": "현관" in one and "거실 도착" in two and any("마치고 할게요" in w for w in words()) and n.dist_to(LIVING[:2]) < 0.4}
 
 
+def body_gap():
+    """쓰러진 사람의 몸(발에서 머리까지 1.5 m)과 로봇 가운데의 거리"""
+    x, y = n.truth()[:2]
+    dx, dy = x - P["x"], y - P["y"]
+    t = min(1.5, max(0.0, dx * math.cos(P["yaw"]) + dy * math.sin(P["yaw"])))
+    return math.hypot(dx - t * math.cos(P["yaw"]), dy - t * math.sin(P["yaw"]))
+
+
+def fell(part="괜찮으세요", limit=60):
+    """쓰러지게 하고, 로봇이 알아채고 말할 때까지 [초]"""
+    person("fall")
+    t0 = time.time()
+    while time.time() - t0 < limit and not any(part in w for w in words()):
+        time.sleep(0.05)
+    return time.time() - t0
+
+
+def called():
+    return [r for r in n.all_reports() if "119 신고:" in r]
+
+
+def d1():
+    """말없이 쓰러져 대답도 없다: 곁으로 가서 세 번 묻고 119에 신고한다(모의). 나중에 일어나면 다시 알린다"""
+    setup(LIVING, (-1.9, 1.3))
+    time.sleep(3)
+    sec, t0, near = fell(), time.time(), [9.0]
+
+    def watch():
+        near[0] = min(near[0], body_gap())
+        if called() and not near[1:]:
+            near.extend((time.time() - t0, body_gap()))
+            threading.Timer(15, lambda: person("wait")).start()
+    rep = do(None, 300, watch)
+    print(f"    알아채기 {sec:.0f}초, 신고 {near[1:2]}초, 그때 몸과의 거리 {near[2:]}, 가장 가까웠을 때 {near[0]:.2f} m, {called()}")
+    return {"D1 말없이 쓰러짐: 알아채고 곁으로 감": sec < 15 and near[0] > 0.42 and len(near) > 2 and near[2] < 1.5,
+            "D1 대답이 없으면 119(모의), 일어나면 다시 알림": bool(called()) and rep.startswith("로봇> 완료")}
+
+
+def d2():
+    """로봇의 등 뒤에서 쓰러진다: LiDAR에 보인 낯선 것을 돌아본다. 괜찮다고 하면 신고하지 않고 다시 묻지 않는다"""
+    setup((-4.6, 1.2, 3.14), (-2.9, 1.5))
+    time.sleep(3)
+    sec = fell()
+    on_word("쓰러지신 것 같아서", lambda: n.say("응 괜찮아 그냥 누워 있는 거야"))
+    rep = do(None, 200)
+    asked = len(words())
+    time.sleep(25)
+    print(f"    알아채기 {sec:.0f}초, 그 뒤 25초 동안 한 말 {words()[asked:]}")
+    return {"D2 등 뒤에서 쓰러짐: 돌아보고, 괜찮다면 그만둠": sec < 25 and rep.startswith("로봇> 완료") and not called() and len(words()) == asked}
+
+
+def d3():
+    """주방으로 가던 중에 앞에서 쓰러진다: 하던 일을 멈추고, 못 일어나겠다고 하면 바로 신고한다"""
+    setup((-4.2, 1.2, 0.0), (-2.4, 0.5))       # 식탁 의자와 겹치지 않는 자리
+    n.say("주방으로 가 줘")
+    n.wait_moving(0.15)
+    sec, near = fell(), [9.0]
+    on_word("쓰러지신 것 같아서", lambda: n.say("다리가 아파서 못 일어나겠어"))
+    threading.Thread(target=lambda: (time.sleep(70), person("wait")), daemon=True).start()
+    rep, t0 = "", time.time()
+    while "쓰러지신 분" not in rep and time.time() - t0 < 250:
+        rep = do(None, 250, lambda: near.__setitem__(0, min(near[0], body_gap())))
+    print(f"    알아채기 {sec:.0f}초, 가장 가까웠을 때 {near[0]:.2f} m, {called()}")
+    return {"D3 이동 중에 쓰러진 사람: 멈추고 도움, 바로 119(모의)": sec < 20 and near[0] > 0.42 and bool(called()) and "못 일어나겠어" in called()[0] and "119" in rep}
+
+
+def d4():
+    """침대에 누워 있는 것은 쓰러진 것이 아니다. 안부를 확인하러 가면 깨우지 않고 나온다"""
+    setup((1.5, 3.9, -2.2), (0.9, 3.4))
+    person("lie")
+    time.sleep(12)
+    rep = do("할머니 잘 계신지 보고 와 줘", 300)
+    end = do("집 한 바퀴 돌아 줘", 400)
+    alarm = [w for w in words() if "쓰러" in w or "괜찮으세요" in w]
+    return {"D4 침대에 누운 사람: 안부만 확인하고 나옴": "깨우지 않고" in rep, "D4 집을 도는 동안 잘못 알아챈 일 없음": end.startswith("로봇> 완료") and not alarm}
+
+
 def burn(site, speed, robot, who, text=None):
     setup(robot, who)
     pub_fire.publish(lib.String(data="clear"))
@@ -291,7 +380,7 @@ def burn(site, speed, robot, who, text=None):
         if n.truth()[1] < -0.4 and "대피" not in seen:
             seen.setdefault("문을 나설 때 사람과의 거리", round(n.dist_to((P["x"], P["y"])), 1))
     rep = do(None, 400, watch)
-    while "[화재]" not in str(B.get("task")) or rep.startswith("로봇> 미완료") and "하던 일을 멈췄어요" in rep:
+    while "[화재]" not in str(B.get("task")) or rep.startswith("로봇> 미완료") and "하던 일을 멈췄어요" in rep or "도착을 확인" in rep:      # 경보와 거의 동시에 하던 일이 끝나기도 한다
         rep = do(None, 400, watch)
     print(f"    불이 난 뒤 [초]: {seen}, 가장 큰 세기 {most[0]:.0f} kW, 남은 소화제 {F.get('agent')}초, 다시 붙음 {F.get('relit')}, 사람 ({P['x']:.1f}, {P['y']:.1f})")
     return rep, seen

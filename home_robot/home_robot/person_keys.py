@@ -34,11 +34,12 @@ ROBOT_GAP = 0.6                 # 로봇 가운데에서 두는 거리 [m]. Go2�
 FIRST, REPEAT = 0.7, 0.25       # 키를 뗐다고 보는 시간 [s]. 누르고 있으면 두 번째 글자는 0.5초쯤 뒤에, 그다음은 잇달아 온다
 SPEED, STEP, SLOW, FAST = 0.3, 0.05, 0.1, 1.0       # 걷는 속도 [m/s]
 ARROWS = {"A": 0, "D": 1, "B": 2, "C": 3}           # 위, 왼쪽, 아래, 오른쪽 = 0, 90, 180, 270도
-HANGUL = dict(zip("ㄴㅣㄹㄱㅂ", "slfrq"))            # 한글 상태에서 눌러도 알아듣는다
+HANGUL = dict(zip("ㄴㅣㄹㄱㅂㅌ", "slfrqx"))            # 한글 상태에서 눌러도 알아듣는다
 HELP = """방향키로 사람 움직이기
   ↑ ↓ ← →   누르고 있는 동안 걷기      Space  멈추기
   + / -     빠르게 / 느리게            f      로봇을 따라 걷기
   s / l     침대 옆에 서기 / 눕기       r      방향키를 90도 돌리기 (화면을 돌려 봤을 때)
+  x         말없이 쓰러지기 (방향키나 Space로 일어남)
   q         끝내기
 이 창을 누른 상태에서 키를 누르세요."""
 
@@ -106,6 +107,10 @@ class PersonKeys(Node):
             self.send("stand")
             self.note = "일어섰어요"
             return
+        if self.state["mode"] == "fall":
+            self.send("wait")
+            self.note = "일어섰어요"
+            return
         x, y, a = self.state["x"], self.state["y"], self.angle(arrow)
         d = self.walls.reach(x, y, a)
         if self.robot_ahead(arrow) or d < 0.03:
@@ -130,9 +135,9 @@ class PersonKeys(Node):
             self.stop()
             self.turn = (self.turn + 1) % 4
             self.note = "방향키를 90도 돌렸어요"
-        elif k in (" ", "s", "l", "f"):
+        elif k in (" ", "s", "l", "f", "x"):
             self.going = None
-            self.send({" ": "wait", "s": "stand", "l": "lie", "f": "follow"}[k])
+            self.send({" ": "wait", "s": "stand", "l": "lie", "f": "follow", "x": "fall"}[k])
             self.note = ""
         return True
 
@@ -151,7 +156,7 @@ class PersonKeys(Node):
         if not self.linked:
             return "사람 모형을 기다리는 중... (assist:=true 로 켰는지, ROS_DOMAIN_ID가 같은지 확인)"
         s = self.state
-        mode = {"lie": "누움", "follow": "로봇을 따라감", "walk": "걷는 중"}.get(s["mode"], "서 있음")
+        mode = {"lie": "누움", "fall": "쓰러짐", "follow": "로봇을 따라감", "walk": "걷는 중"}.get(s["mode"], "서 있음")
         if s["mode"] == "walk" and not s["left"]:
             mode = "서 있음"
         return f"({s['x']:.2f}, {s['y']:.2f})  {mode}  {self.speed:.2f} m/s  {self.note}"

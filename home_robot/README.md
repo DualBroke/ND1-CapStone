@@ -42,6 +42,8 @@ safety_guard.py 는 이 길과 따로 돌면서, 위험하면 언제든 멈춥�
 | `skills.py` | 이동, 순찰, 도착 확인, 충전소, 되묻기 |
 | `assist.py` | 깨우기, 일정, 안내, 따라가기, 주변 설명 |
 | `fetch.py` | 물건 가져다주기 (물건 이름은 `arm_items.py`) |
+| `care.py` | 약과 물, 급한 말("넘어졌어")에 돕기, 전해 드린 것 기억하기 |
+| `fall.py` | 말없이 쓰러진 사람 알아채기, 119 신고(모의), 안부 확인 |
 | `fire.py` | 화재 대응, 집 온도, "왜 그 길로 갔어?" |
 
 ### 안전
@@ -121,7 +123,7 @@ WSL에서 `캡스톤` 폴더를 기준으로 실행합니다. 시뮬레이션을
 |---|---|---|
 | `python3 tools/offline_check.py` | 가짜 로봇 + 실제 LLM으로 이해, 계획, 복구 16가지 | 1분 안팎 |
 | `python3 tools/assist_offline.py` | 시각 읽기, 깨우기, 배달 흐름과 명령 이해 | 1분 안팎 |
-| `python3 tools/human_offline.py` | 화재 대응, 예행연습, 손 배달, 비서 흐름 | 약 30초 |
+| `python3 tools/human_offline.py` | 화재 대응, 예행연습, 쓰러짐 감지, 손 배달, 비서 흐름 | 약 30초 |
 
 **시뮬레이션으로 점검**
 
@@ -129,7 +131,7 @@ WSL에서 `캡스톤` 폴더를 기준으로 실행합니다. 시뮬레이션을
 |---|---|---|
 | `bash tools/run_checks.sh` | 기본 로봇 시나리오 S1~S8, 안전 점검 6종 | 약 6분 |
 | `bash tools/run_assist.sh` | 기본 로봇 생활 도움 11가지 | 약 6분 |
-| `bash tools/run_human.sh` | 사람형 로봇 14가지 | 약 10분 |
+| `bash tools/run_human.sh` | 사람형 로봇 18가지 | 약 20분 |
 | `bash tools/run_go2.sh` | Go2 이동, 멈춤, 안내 | 약 3분 |
 
 **숫자로 재기**
@@ -147,6 +149,12 @@ WSL에서 `캡스톤` 폴더를 기준으로 실행합니다. 시뮬레이션을
 - 묶음 하나만: `bash tools/run_checks.sh move` (move, patrol, block, hazard, safety1, safety2)
 - 시뮬레이션 한 벌은 CPU 약 1.5코어, 메모리 약 1 GB를 씁니다. PC가 버거우면 `JOBS=3 bash tools/run_checks.sh`처럼 줄입니다.
 - 성공은 로봇의 말이 아니라 시뮬레이터의 정답 위치(`/ground_truth`)로 판정합니다.
+
+## 쓰러짐 감지를 쓰기 전에
+- `config/house.yaml`의 `emergency`(주소, 사람 정보)는 지어낸 값입니다. 바닥에 요를 펴는 집은 그 자리를 `fall: lie_ok`에 적습니다.
+- 119 신고는 **모의**입니다. 로봇은 전화를 걸지 않습니다. 신고할 내용을 화면에 띄우고, 시연용이라고 소리로도 말합니다.
+- 시뮬레이션에서는 `ros2 run home_robot person_keys`에서 `x`를 누르면 사람이 쓰러지고, 방향키나 Space를 누르면 일어납니다.
+- 못 하는 것: 로봇이 없는 방에서 쓰러지면 안부를 확인하러 갈 때까지 모릅니다. 웅크린 몸이나 식탁·의자 밑에 가려진 몸은 놓칠 수 있고, 사람만 한 길고 낮은 물건이 바닥에 있으면 사람인 줄 알고 묻습니다. 괜찮다고 하시면 5분 동안은 그 자리를 다시 묻지 않습니다.
 
 ## 알아 둘 것
 - WSL의 `~/capstone_ws/src/home_robot`이 이 폴더를 가리킵니다. 파이썬 파일은 고치면 바로 반영되고, `config/`, `launch/`, `maps/`에 **새 파일을 더하면** `colcon build`를 다시 합니다.

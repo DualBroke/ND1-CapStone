@@ -152,12 +152,14 @@ class Arm:
         self.place_tray(3.0, 0.0)
 
     # ---------- 움직임 ----------
-    def ik(self, pos, yaw=0.0):
-        """손끝이 pos에서 아래를 보는 관절 각도. yaw: 손의 방향(0이면 손가락이 좌우로 벌어진다)"""
+    def ik(self, pos, yaw=0.0, near=None):
+        """손끝이 pos에서 아래를 보는 관절 각도. yaw: 손의 방향(0이면 손가락이 좌우로 벌어진다). near: 이 자세에서부터 찾는다"""
         d, c, s = self.mj.MjData(self.model), math.cos(yaw), math.sin(yaw)
         down = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]) @ DOWN
         d.qpos[:7] = HOME
         d.qpos[0] = math.atan2(pos[1], pos[0])
+        if near is not None:
+            d.qpos[:7] = near
         J = np.zeros((6, self.model.nv))
         for _ in range(300):
             self.mj.mj_kinematics(self.model, d)
