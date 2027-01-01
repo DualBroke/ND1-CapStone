@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 PKG_ROOT = Path(__file__).resolve().parents[1]
+SIM_CACHE = Path(os.environ.get("HOME_ROBOT_SIM_CACHE", Path.home() / ".cache" / "home_robot_sim"))
 
 
 def config_dir() -> Path:
@@ -16,6 +17,33 @@ def config_dir() -> Path:
         return d
     from ament_index_python.packages import get_package_share_directory
     return Path(get_package_share_directory("home_robot")) / "config"
+
+
+def world_name() -> str:
+    """지금 쓰는 집: house(TurtleBot3 기본 집) 또는 home(마당이 있는 집). 시뮬레이션을 켤 때 sim_models.use_world가 적어 둔다."""
+    f = SIM_CACHE / "world.txt"
+    return os.environ.get("CAPSTONE_WORLD") or (f.read_text().strip() if f.exists() else "house")
+
+
+def robot_name() -> str:
+    """지금 쓰는 로봇: burger, go2, human. 시뮬레이션을 켤 때 적어 둔다."""
+    f = SIM_CACHE / "robot.txt"
+    return os.environ.get("ROBOT") or (f.read_text().strip() if f.exists() else "burger")
+
+
+def map_yaml(name=None) -> Path:
+    return config_dir().parent / "maps" / f"{name or world_name()}.yaml"
+
+
+def meshes() -> Path:
+    """모양 파일 폴더. 로봇을 불러오는 spawn_entity.py가 한글이 든 경로('캡스톤')를 깨뜨리므로, 영어로만 된 바로가기의 경로를 준다."""
+    real = config_dir().parent / "worlds/capstone_home/meshes"
+    link = SIM_CACHE / "meshes"
+    if not link.is_symlink() or os.readlink(link) != str(real):
+        SIM_CACHE.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to(real, target_is_directory=True)
+    return link
 
 
 def log_dir() -> Path:

@@ -13,15 +13,17 @@ from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 
+from home_robot.paths import robot_name
+
 
 def generate_launch_description():
     me = get_package_share_directory("home_robot")
     sim = {"use_sim_time": True}
     topics = {k: LaunchConfiguration(k) for k in ("scan_topic", "imu_topic", "odom_topic")}
     extra = PathJoinSubstitution([me, "config", PythonExpression(
-        ["'safety_go2.yaml' if '", LaunchConfiguration("robot"), "' == 'go2' else 'safety.yaml'"])])
+        ["'safety_' + '", LaunchConfiguration("robot"), "' + '.yaml' if '", LaunchConfiguration("robot"), "' != 'burger' else 'safety.yaml'"])])
     return LaunchDescription([
-        DeclareLaunchArgument("robot", default_value="burger", description="burger 또는 go2"),
+        DeclareLaunchArgument("robot", default_value=robot_name(), description="burger, go2, human (빈 값이면 켜 둔 시뮬레이션의 로봇)"),
         DeclareLaunchArgument("scan_topic", default_value="/scan"),
         DeclareLaunchArgument("imu_topic", default_value=PythonExpression(["'/imu/data' if '", LaunchConfiguration("robot"), "' == 'go2' else '/imu'"])),
         DeclareLaunchArgument("odom_topic", default_value="/odom"),

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .arm_items import KO
+from .arm_items import KO, SHAPES
 
 LIB = Path(os.environ.get("CAPSTONE_ARM_LIB", Path.home() / ".local/home_robot_arm"))
 MODEL = Path(os.environ.get("CAPSTONE_ARM_MODEL", Path.home() / ".cache/panda_model"))
@@ -23,12 +23,8 @@ MODEL = Path(os.environ.get("CAPSTONE_ARM_MODEL", Path.home() / ".cache/panda_mo
 STATION = (4.2, 0.3, 0.3, math.pi / 2)     # 팔 받침의 지도 좌표 x, y, 작업대 높이 z, 방향
 COUNTER = (0.2, 0.6)                       # 작업대 크기의 절반 (팔 좌표 x, y)
 TRAY_Z, TRAY_R = 0.24, 0.10                # 로봇 위 쟁반의 높이(바닥에서)와 반지름 [m]
-#        팔 좌표에서 놓인 자리, 모양(MuJoCo geom, 절반 크기), 질량, 색, 집는 높이(물건 가운데에서)
-ITEMS = {
-    "cup": dict(at=(0.08, 0.46), type="cylinder", size=(0.032, 0.045), mass=0.12, rgb="0.95 0.95 0.98", grasp=0.01),
-    "medicine": dict(at=(0.08, -0.36), type="cylinder", size=(0.022, 0.035), mass=0.05, rgb="0.95 0.55 0.1", grasp=0.0),
-    "remote": dict(at=(0.08, -0.50), type="box", size=(0.075, 0.022, 0.014), mass=0.1, rgb="0.12 0.12 0.15", grasp=0.004),
-}
+# 물건마다 팔 좌표에서 놓인 자리와 모양(arm_items.py)
+ITEMS = {k: dict(at=at, **SHAPES[k]) for k, at in (("cup", (0.08, 0.46)), ("medicine", (0.08, -0.36)), ("remote", (0.08, -0.50)))}
 assert ITEMS.keys() == KO.keys()
 HOME = np.array([0, 0, 0, -1.57, 0, 1.57, -0.785])
 DOWN = np.diag([1.0, -1.0, -1.0])          # 손끝이 아래를 보는 자세
@@ -62,6 +58,15 @@ def shape(v):
         f'{touch} rgba="0 0 0 0"/>' for k in range(4))
 
 
+def robot_xml(grip=1.0):
+    """grip: 손가락을 조이는 세기 배율. 저장된 자세(keyframe)는 팔만 있을 때의 것이라 물건을 더하면 MuJoCo 3.2가 읽지 못한다. 그래서 뺀다."""
+    text = re.sub(r"<keyframe>.*?</keyframe>", "", (MODEL / "panda.xml").read_text(encoding="utf-8"), flags=re.S)
+    a = re.search(r'gainprm="([\d.]+) 0 0" biasprm="0 -100 -10"', text)
+    if grip != 1.0 and a:
+        text = text.replace(a[0], f'gainprm="{float(a[1]) * grip:.6f} 0 0" biasprm="0 {-100 * grip:.0f} {-10 * math.sqrt(grip):.1f}"')
+    return text
+
+
 def scene_xml():
     rim = "".join(f'<geom type="box" size=".004 .028 .006" pos="{TRAY_R * math.cos(a):.4f} {TRAY_R * math.sin(a):.4f} .006" '
                   f'euler="0 0 {a:.4f}" rgba=".3 .5 .7 1"/>' for a in (k * math.pi / 6 for k in range(12)))
@@ -82,15 +87,15 @@ def scene_xml():
 class Arm:
     """load(item)은 한 번에 끝까지 하고, 도중에 tick(self)을 0.02초(시뮬레이션 시간)마다 부른다(멈춤 확인, 화면 갱신)."""
 
+    FILE, SCENE, ROBOT = "home_station.xml", staticmethod(scene_xml), ("home_panda.xml", robot_xml)
+
     def __init__(self, tick=None, seed=None):
         if LIB.is_dir() and str(LIB) not in sys.path:
             sys.path.append(str(LIB))
         import mujoco
         self.mj, self.tick = mujoco, tick or (lambda arm: None)
-        path = MODEL / "home_station.xml"
-        # 저장된 자세(keyframe)는 팔만 있을 때의 것이라 물건을 더하면 MuJoCo 3.2가 읽지 못한다
-        panda = re.sub(r"<keyframe>.*?</keyframe>", "", (MODEL / "panda.xml").read_text(encoding="utf-8"), flags=re.S)
-        for f, text in ((MODEL / "home_panda.xml", panda), (path, scene_xml())):
+        path = MODEL / self.FILE
+        for f, text in ((MODEL / self.ROBOT[0], self.ROBOT[1]()), (path, self.SCENE())):
             if not f.exists() or f.read_text(encoding="utf-8") != text:
                 tmp = f.with_suffix(f".{os.getpid()}")           # 여러 벌이 동시에 켜져도 반쯤 쓴 파일을 읽지 않게
                 tmp.write_text(text, encoding="utf-8")
@@ -147,8 +152,10 @@ class Arm:
         self.place_tray(3.0, 0.0)
 
     # ---------- 움직임 ----------
-    def ik(self, pos):
-        d = self.mj.MjData(self.model)
+    def ik(self, pos, yaw=0.0):
+        """손끝이 pos에서 아래를 보는 관절 각도. yaw: 손의 방향(0이면 손가락이 좌우로 벌어진다)"""
+        d, c, s = self.mj.MjData(self.model), math.cos(yaw), math.sin(yaw)
+        down = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]) @ DOWN
         d.qpos[:7] = HOME
         d.qpos[0] = math.atan2(pos[1], pos[0])
         J = np.zeros((6, self.model.nv))
@@ -157,7 +164,7 @@ class Arm:
             self.mj.mj_comPos(self.model, d)
             R = d.xmat[self.hand].reshape(3, 3)
             tip = d.xpos[self.hand] + R @ TIP
-            err = np.concatenate([pos - tip, 0.5 * np.cross(R.T, DOWN.T).sum(0)])
+            err = np.concatenate([pos - tip, 0.5 * np.cross(R.T, down.T).sum(0)])
             if np.linalg.norm(err) < 0.001:
                 return d.qpos[:7].copy()
             self.mj.mj_jac(self.model, d, J[:3], J[3:], tip, self.hand)

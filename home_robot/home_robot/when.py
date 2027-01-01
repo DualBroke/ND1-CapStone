@@ -4,7 +4,9 @@
 오전·오후를 말하지 않으면 지금부터 가장 가까운 그 시각으로 본다. 그래서 로봇은 정한 시각을 늘 말로 되풀이한다.
 """
 import re
-from datetime import datetime, timedelta
+from datetime import timedelta
+
+from .demo_time import datetime
 
 NATIVE = {"열한": 11, "열두": 12, "한": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7,
           "여덟": 8, "아홉": 9, "열": 10}
@@ -34,7 +36,7 @@ def duration(text):
 
 def parse(text, now=None):
     now = now or datetime.now()
-    if re.search(r"(뒤|후|이따|있다가)", text) and not re.search(r"오후\s*" + _H + r"\s*시(?!간)", text):
+    if re.search(r"(뒤|후|이따|있다가|만 ?(더 )?(잘|자고|눈))", text) and not re.search(r"오후\s*" + _H + r"\s*시(?!간)", text):
         if sec := duration(text):
             return now + timedelta(seconds=sec)
     days = 2 if "모레" in text else 1 if "내일" in text else 0 if "오늘" in text else None

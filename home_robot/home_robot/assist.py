@@ -7,11 +7,13 @@ robot에 더 필요한 것: now, tell, hear, people, strange, wait_scan, escort,
 """
 import json
 import math
-from datetime import datetime, timedelta
+import re
+from datetime import timedelta
 
 import yaml
 
 from . import skills
+from .demo_time import datetime
 from .paths import config_dir, log_dir
 from .person import Track, blobs, clock, meters
 from .when import duration, spoken
@@ -99,6 +101,8 @@ def tell_schedule(day: str = "") -> str:
              else "남은 일정이 없어요. " if past else "정해진 일정이 없어요.")
     if past:
         text += "이미 지난 일정은 " + "".join(read(*e) for e in past)
+    if ahead == 0 and hasattr(skills.robot, "temps") and (temp := skills.robot.temps()):
+        text = f"{text.strip()} 지금 집 안은 {sorted(temp.values())[len(temp) // 2]:.0f}도예요."
     skills.robot.tell(text.strip(), wait=True)
     return "성공: " + text.strip()
 
@@ -171,18 +175,44 @@ def wake_person(at: str = "") -> str:
         r.wait_scan()
         bed += [(x, y) for x, y in r.strange()][::2]
     t = datetime.fromisoformat(at) if at else datetime.now()
+    good = " 좋은 아침이에요." if 4 <= t.hour < 12 else ""
     while datetime.now() < t and r.wait_scan():
         if blocked := skills.stopped():
             return blocked
         if risen(r.now()) and held(HOLD):
-            r.tell("벌써 일어나셨네요. 좋은 아침이에요.", wait=True)
+            r.tell("벌써 일어나셨네요." + good, wait=True)
             return "성공: 알람 시각 전에 이미 일어난 것을 확인했다."
     if fail := rouse("일어나실 시간이에요."):
         if fail.startswith("실패(NOT_AWAKE)"):
             r.tell("여섯 번 깨웠는데 일어나지 않으셨어요. 다른 분께 알릴게요.", volume=100)
         return fail
-    r.tell("일어나셨네요. 좋은 아침이에요.", wait=True)
+    r.tell("일어나셨네요." + good, wait=True)
     return "성공: 침대 옆에 일어선 것을 확인했다."
+
+
+def offer_medicine() -> str:
+    """일어난 뒤, 오늘 먹을 약이 남아 있으면 가져다줄지 묻고 가져다준다."""
+    from . import fetch
+    r = skills.robot
+    st, now = r.arm_state(), datetime.now()
+    todo = [(t, w) for t, w in events(now.date()) if re.search("약(?!속)", w)]
+    if not todo or st is None or not st.get("ready", True):
+        return "성공: 가져다드릴 약이 없다."
+    r.tell(f"{todo[0][1]}가 있어요. 약통을 가져다드릴까요?", ask=True, wait=True)
+    end, heard = r.now() + 20, None
+    while r.now() < end and not heard and r.wait_scan():
+        if blocked := skills.stopped():
+            return blocked
+        heard = r.hear()
+    if not heard or re.search("아니|괜찮|됐|나중|싫|안 ", heard):
+        return "성공: 약은 나중에 드시겠다고 했다." if heard else "성공: 약을 가져다드릴지 여쭸지만 대답이 없었다."
+    here = r.pose()
+    r.tell("네, 바로 가져올게요.")
+    skills.VIA["start"] = {"ko": ["부르신 곳"], "x": here[0], "y": here[1], "yaw": here[2]}
+    for step in (lambda: skills.go_to("counter"), lambda: fetch.load_item("medicine"), lambda: fetch.bring("start"), lambda: fetch.hand_over("medicine")):
+        if (got := step()).startswith("실패"):
+            return got
+    return "성공: 약통을 전해 드렸다."
 
 
 def stay_up() -> str:
@@ -242,6 +272,7 @@ class Escort:
         self.r, self.track, self.corners = robot, Track(), corners(path)
         self.state, self.since, self.calls = "GO", 0.0, 0
         self.told, self.maybe, self.gaps, self.waits = [], None, [], 0
+        self.beside, self.again, self.off = [], False, 0.0
 
     def find(self, sec=20.0):
         end, asked = self.r.now() + sec, False
@@ -260,14 +291,24 @@ class Escort:
         self.track.update(self.r.people(near=True), now)
         d, unseen = math.dist(me[:2], self.track.xy), now - self.track.seen
         self.gaps.append(d)
-        if self.state == "GO" and (unseen > self.BLIND or d > self.LAG):
+        if unseen < 0.3 and hasattr(self.r, "saw"):
+            self.r.saw(self.track.xy)
+        front = getattr(self.r, "in_front", False)       # 길을 내주려고 앞으로 물러난 사람: 뒤처진 것이 아니다
+        if front:
+            self.off = max(self.off, d)
+            if self.off > 1.4 and d < self.NEAR or d > 3.0:      # 물러났던 사람 곁까지 나왔거나, 두고 갈 만큼 멀어졌다: 다시 뒤따라오는 것으로 본다
+                front, self.off = False, 0.0
+                self.r.in_front = False
+        if self.state == "GO" and (unseen > self.BLIND or d > self.LAG and not front):
             self.state, self.since, self.calls = "WAIT", now, 0
             self.waits += 1
             self.r.tell("기다릴게요. 천천히 오세요.")
         elif self.state != "GO":
-            if unseen < 0.6 and d < self.NEAR:
+            if unseen < 0.6 and (d < self.NEAR or front):
                 self.state = "GO"
                 self.r.tell("다시 갈게요.")
+            elif getattr(self.r, "human", False) and now - self.since > 5 and self.track.start([p for p in self.r.people(near=True) if p[2]], me[:2], now, reach=1.5):
+                pass                                 # 다른 물건을 사람으로 잘못 이어 갔을 수 있다: 바로 옆에 두 다리가 보이면 그 사람으로 고친다. 기본 로봇은 가구를 빼고 보지 않아서 의자 다리를 사람으로 잡으므로 쓰지 않는다
             elif now - self.since > self.GIVE_UP:
                 self.state = "LOST"
             elif now - self.since > 10 * (self.calls + 1):
@@ -277,10 +318,37 @@ class Escort:
             if self.corners and math.dist(me[:2], self.corners[0][:2]) < 0.8:
                 self.r.tell(f"곧 {self.corners.pop(0)[2]}으로 돌아요.")
             self.warn(me)
+            if self.again:                           # 새로 본 물건이 길 옆에 있다: 길을 다시 고른다
+                self.again = False
+                return "REDO"
         return self.state
+
+    def above(self, me):
+        """머리 센서가 본, LiDAR에는 안 보이는 물건. 길 옆이면 어디에 있는지 말하고 길을 다시 고르게 한다"""
+        route = getattr(self.r, "route", None)
+        for h in self.r.hazards():
+            d, a = math.dist(me[:2], (h["x"], h["y"])), math.remainder(math.atan2(h["y"] - me[1], h["x"] - me[0]) - me[2], 2 * math.pi)
+            if h["low"] < 0.5 or d > 2.6:
+                continue
+            if any(math.dist((h["x"], h["y"]), t) < 0.6 for t in self.told):
+                if d < 0.9 + h["r"] and abs(a) < 2.0 and not any(math.dist((h["x"], h["y"]), t) < 0.6 for t in self.beside):
+                    self.beside.append((h["x"], h["y"]))
+                    self.r.tell(f"지금 {'왼쪽' if a > 0 else '오른쪽'} 옆으로 지나가요. 저를 따라 바짝 오세요.")
+                continue
+            if abs(a) > math.radians(60):
+                continue
+            aside = min((math.dist((h["x"], h["y"]), p) for p in route), default=9.0) if route is not None and len(route) else 0.0
+            self.told.append((h["x"], h["y"]))
+            part = "머리" if h["low"] > 1.35 else "가슴" if h["low"] > 1.0 else "허리"
+            if aside < h["r"] + 0.75:
+                self.again = aside < h["r"] + 0.45
+                self.r.tell(f"{clock(a)} 방향 {meters(d)}, {part} 높이에 물건이 있어요. {'비켜 갈게요.' if self.again else '조심하세요.'}", volume=85)
+                return
 
     def warn(self, me):
         """지도에 없는 물건이 앞쪽 1.3 m 안에 있으면 한 번 알린다. 두 번 이어서 보여야 말한다."""
+        if hasattr(self.r, "hazards"):
+            self.above(me)
         for x, y, _ in objects(self.r, me, 1.3):
             a = math.atan2(y - me[1], x - me[0]) - me[2]
             a = math.atan2(math.sin(a), math.cos(a))
@@ -315,7 +383,19 @@ def guide_to(place: str) -> str:
     e = Escort(r, path)
     if not e.find():
         return "실패(NO_PERSON): 안내할 사람이 보이지 않는다."
-    r.tell(f"{skills.ko(place)}까지 안내할게요. {meters(round(length))}쯤이에요. 제 뒤를 따라오세요.", wait=True)
+    if hasattr(r, "saw"):
+        r.saw(e.track.xy)
+    plan = r.imagine((p["x"], p["y"]), True) if hasattr(r, "imagine") else None
+    took = f", {round(plan['ways'][plan['pick']]['sec'] / 10) * 10}초 정도 걸려요" if plan else "이에요"
+    if plan and plan["ways"][plan["pick"]]["rate"] < 0.4 and not re.search("화재|불", str(getattr(r, "job", ""))):
+        w = plan["ways"][plan["pick"]]
+        r.tell(f"머릿속으로 {w['n']}번 가 보니 {w['ok']}번만 무사했어요. {w['why']}이 걱정돼요. 그래도 갈까요?", ask=True, wait=True)
+        end, heard = r.now() + 20, None
+        while r.now() < end and not heard and r.wait_scan():
+            heard = r.hear()
+        if not heard or not re.search("응|네|그래|가|어", heard) or re.search("아니|가지 ?마|안 ", heard):
+            return f"실패(RISKY): 미리 해 보니 {place}까지 {w['n']}번 중 {w['ok']}번만 무사해서 출발하지 않았다."
+    r.tell(f"{skills.ko(place)}까지 안내할게요. {meters(round(length))}쯤{took}. 제 뒤를 따라오세요.", wait=True)
     limit = max(length, math.dist(me[:2], (p["x"], p["y"]))) / skills.SPEED + 20
     code, detail = r.escort(p["x"], p["y"], p.get("yaw", 0.0), limit, e.tick)
     me = r.pose()
@@ -369,6 +449,11 @@ def look_around() -> str:
         for x, y in things:
             text.append(f"{clock(math.atan2(y - me[1], x - me[0]) - me[2])} 방향 {meters(math.dist(me[:2], (x, y)))}에 {label}이 있어요.")
     sides = r.clearance()                               # {"앞": 거리, ...} 벽까지 포함
+    for h in (r.hazards() if hasattr(r, "hazards") else []):
+        d = math.dist(me[:2], (h["x"], h["y"]))
+        if h["low"] > 0.5 and d < 3.0:
+            text.append(f"{clock(math.atan2(h['y'] - me[1], h['x'] - me[0]) - me[2])} 방향 {meters(d)}, "
+                        f"{'머리' if h['low'] > 1.35 else '가슴' if h['low'] > 1.0 else '허리'} 높이에 걸리는 물건이 있어요.")
     text.append(", ".join(f"{k}{'는' if k == '뒤' else '은'} {'트여 있고' if v > 3.0 else f'{meters(v)}까지 비어 있고'}" for k, v in sides.items())[:-1] + "어요.")
     text = " ".join(text)
     r.tell(text, wait=True)

@@ -31,7 +31,7 @@ class SlipDetector:
         self.odom_var = odom_w_sd ** 2
         self.bias_correct, self.bias_rate, self.still_time = bias_correct, bias_rate, still_time
         self.slip_n, self.slip_stop_n, self.slip_min_w = slip_n, slip_stop_n, slip_min_w
-        self.bias, self.still_since, self.count = 0.0, None, 0
+        self.bias, self.still_since, self.count, self.w_odom = 0.0, None, 0, 0.0
 
     def set(self, **p):
         if "gyro_sd" in p:
@@ -46,7 +46,7 @@ class SlipDetector:
 
     def imu(self, w_imu, t, still):
         """자이로 값 하나. still = 지금 움직이라는 명령이 없는가 (편향 추정용)."""
-        if still:
+        if still and abs(self.w_odom) < 0.06:          # 명령이 없어도 바퀴가 돌고 있으면 정지가 아니다. 그때 배우면 회전을 편향으로 잘못 안다
             self.still_since = t if self.still_since is None else self.still_since
             if t - self.still_since > self.still_time and self.bias_correct:
                 self.bias += self.bias_rate * (w_imu - self.bias)
@@ -56,6 +56,7 @@ class SlipDetector:
 
     def odom(self, w_odom):
         """엔코더 각속도 하나 -> (판정, r, 경계, 검정값). 판정: "", "CAUTION", "STOP"."""
+        self.w_odom = w_odom
         r = w_odom - self.kf.x
         var = self.kf.p + self.odom_var
         test = r * r / var

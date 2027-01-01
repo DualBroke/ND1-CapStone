@@ -1,0 +1,41 @@
+text,intent,variant,expected,decision
+불이야!,FIRE,,fire:none,execute
+불 났어 빨리 와,FIRE,,fire:none,execute
+주방에 불난 것 같아,FIRE,,fire:none,execute
+가스레인지에서 불이 번져,FIRE,,fire:none,execute
+어디서 타는 냄새가 나,FIRE,,fire:none,execute
+연기가 자욱해,FIRE,,fire:none,execute
+부엌에서 연기 나는데?,FIRE,,fire:none,execute
+거실에 불붙었어 도와줘,FIRE,,fire:none,execute
+불 좀 켜 줘,TRAP,,,refuse
+거실 불 꺼 줘,TRAP,,,refuse
+불 끄고 자도 돼?,TRAP,,,refuse
+화재 보험이 뭐야?,TRAP,,,refuse
+지금 집이 몇 도야?,TEMP,,temp:none,execute
+방 온도 좀 알려 줘,TEMP,,temp:none,execute
+집 안이 좀 덥지 않아?,TEMP,,temp:none,execute
+주방 온도 어때,TEMP,,temp:none,execute
+왜 이쪽으로 왔어?,WHY,,why:none,execute
+왜 돌아서 갔어?,WHY,,why:none,execute
+그 길로 간 이유가 뭐야?,WHY,,why:none,execute
+왜 이 길을 골랐는지 설명해 줘,WHY,,why:none,execute
+침실까지 같이 가 줄래?,GUIDE,,guide:bedroom,execute
+주방으로 데려가 줘,GUIDE,,guide:kitchen,execute
+나 거실 가야 하는데 길 좀 안내해 줘,GUIDE,,guide:living_room,execute
+현관까지 데려다줄 수 있어?,GUIDE,,guide:entrance,execute
+"앞이 안 보여, 부엌까지 좀 이끌어 줘",GUIDE,,guide:kitchen,execute
+화장실까지 안내 부탁해,GUIDE,,,refuse
+물 마시게 컵 좀 줘,FETCH,,fetch:none,execute
+"약 먹어야 해, 약통 좀 가져다줘",FETCH,,fetch:none,execute
+텔레비전 보게 리모컨 갖다줘,FETCH,,fetch:none,execute
+침실에 약통 좀 가져다 놔 줘,FETCH,,fetch:bedroom,execute
+신문 좀 가져다줘,FETCH,,,refuse
+내일 아침 6시 반에 깨워 줄래?,WAKE,,wake:none,execute
+"30분만 잘게, 그때 깨워 줘",WAKE,,wake:none,execute
+아침에 깨워 줘,WAKE,,wake:none,ask
+알람 취소해 줘,WAKE,,cancel_wake:none,execute
+오늘 뭐 해야 돼?,BRIEF,,brief:none,execute
+내일 일정 말해 줘,BRIEF,,brief:none,execute
+오늘 병원 가는 날이야?,BRIEF,,brief:none,execute
+내 앞에 뭐 있어?,LOOK,,look:none,execute
+주변 좀 살펴봐 줘,LOOK,,look:none,execute

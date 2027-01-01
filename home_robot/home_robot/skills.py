@@ -21,7 +21,7 @@ import math
 
 import yaml
 
-from .paths import config_dir
+from .paths import config_dir, robot_name
 
 ARRIVE = 0.3          # 도착 판정 거리 [m]
 SPEED = 0.1           # 제한 시간 계산용 평균 속도 [m/s] (제한 시간 = 길 거리 / 0.1 + 20초)
@@ -44,6 +44,8 @@ def load_places(path=None):
     d = yaml.safe_load(open(path or config_dir() / "places.yaml", encoding="utf-8"))
     PLACES = d.get("places", {}) or {}
     VIA = d.get("via", {}) or {}
+    for k, v in ((d.get("robots") or {}).get(robot_name()) or {}).items():      # 로봇마다 서는 자리가 다른 곳
+        (PLACES if k in PLACES else VIA)[k] = {**(PLACES.get(k) or VIA.get(k) or {}), **v}
     FORBIDDEN = d.get("forbidden", []) or []
     ROUTES = d.get("routes", {}) or {}
 
@@ -103,6 +105,8 @@ def route_points(route):
 
 def stopped():
     """안전 정지 상태이면 실패 문자열, 아니면 빈 문자열 (실습의 arm.check()에 해당)."""
+    if hasattr(robot, "urgent") and robot.urgent():
+        return "실패(FIRE): 불이 나서 하던 일을 멈췄다."
     s = robot.safety()
     if s.get("level") in ("STOP", "FAULT") and s.get("latched"):
         code = "E_STOP" if s.get("reason") in ("USER_STOP", "E_STOP") else "SAFETY_STOP"
@@ -167,9 +171,13 @@ def nav_failure(code, detail, place, limit):
     if code in ("E_STOP", "SAFETY_STOP"):
         return (f"실패({code}): 이동 중 안전 정지가 걸려 멈췄다({detail}). "
                 "사람이 '재개'라고 말할 때까지 움직이지 않는다.")
+    if code == "FIRE":
+        return "실패(FIRE): 불이 나서 하던 일을 멈췄다."
     if code == "OBSTACLE_STOP":
         return (f"실패(OBSTACLE_STOP): {place}로 가는 길 앞에 장애물이 있어 멈췄고 비키지 않았다({detail}). "
                 "경유점 hallway를 거쳐 다른 길로 가 보거나 사용자에게 알린다.")
+    if code == "PERSON_BLOCKS":
+        return f"실패(PERSON_BLOCKS): 다섯 번 부탁했지만 길에 계신 분이 비키지 않아 {ko(place)}에 가지 못했다. 길이 나면 다시 말씀해 주세요."
     if code == "TIMEOUT":
         return (f"실패(TIMEOUT): {limit:.0f}초 안에 {place}에 도착하지 못해 멈췄다. {way}")
     if code == "GOAL_REJECTED":

@@ -20,6 +20,7 @@ from sensor_msgs.msg import Image
 
 import scenario_lib as lib
 from stage2_check import DOOR
+from home_robot.paths import map_yaml
 
 W, H, CAM = 1280, 720, 720
 FPS, SPEED = 10, 2                                   # 1초에 FPS장 찍고 SPEED배로 재생
@@ -46,8 +47,8 @@ class Recorder:
         n.create_subscription(lib.String, "/robot/command", lambda m: self.add("사람", m.data), 10)
         n.create_subscription(lib.String, "/robot/report", self.on_report, 50)
         self.move = n.create_client(SetEntityState, "/gazebo/set_entity_state")
-        pgm = cv2.imread(str(lib.ROOT / "home_robot/maps/house.pgm"), 0)
-        y = lib.yaml.safe_load(open(lib.ROOT / "home_robot/maps/house.yaml"))
+        plan = map_yaml()                             # 지금 켜진 집의 지도
+        pgm, y = cv2.imread(str(plan.with_suffix(".pgm")), 0), lib.yaml.safe_load(open(plan))
         self.res, self.ox, self.oy = y["resolution"], y["origin"][0], y["origin"][1]
         self.mh = pgm.shape[0]
         self.scale = min(500 / pgm.shape[1], 270 / pgm.shape[0])

@@ -1,6 +1,6 @@
 """지도(maps/house.pgm)에 1 m 격자, 좌표, places.yaml 장소를 겹쳐 PNG로 저장한다.
 
-  python tools/map_preview.py            -> maps/house_preview.png
+  python tools/map_preview.py [home]     -> maps/house_preview.png (home: maps/home_preview.png)
 장소 좌표를 정하거나 고칠 때 이 그림을 보고 흰색(빈 공간)에 있는지 확인한다.
 """
 import sys
@@ -23,7 +23,8 @@ def font(size):
     return ImageFont.load_default()
 
 
-def main(map_yaml=ROOT / "maps/house.yaml", out=ROOT / "maps/house_preview.png"):
+def main(name="house"):
+    map_yaml, out = ROOT / f"maps/{name}.yaml", ROOT / f"maps/{name}_preview.png"
     meta = yaml.safe_load(open(map_yaml, encoding="utf-8"))
     res, (ox, oy, _) = meta["resolution"], meta["origin"]
     im = Image.open(Path(map_yaml).parent / meta["image"]).convert("RGB")

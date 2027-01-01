@@ -1,4 +1,6 @@
 from glob import glob
+from os.path import isfile
+
 from setuptools import setup
 
 PKG = "home_robot"
@@ -14,6 +16,7 @@ setup(
         ("share/" + PKG + "/config", glob("config/*.*")),
         ("share/" + PKG + "/maps", glob("maps/*.*")),
         ("share/" + PKG + "/web", glob("web/*.*")),
+        *[("share/" + PKG + "/" + d, [f for f in glob(d + "/*") if isfile(f)]) for d in ["worlds"] + glob("worlds/**/", recursive=True)],
     ],
     install_requires=["setuptools"],
     zip_safe=True,
@@ -30,10 +33,13 @@ setup(
             "reporter = home_robot.reporter:main",
             "speaker = home_robot.speaker:main",
             "arm_station = home_robot.arm_station:main",
+            "arm_body = home_robot.arm_body_node:main",
+            "fire_sim = home_robot.fire_sim:main",
             "go2_body = home_robot.go2_body:main",
             "person_sim = home_robot.person_sim:main",
             "person_keys = home_robot.person_keys:main",
             "monitor = home_robot.monitor:main",
+            "stage = home_robot.stage:main",
         ],
     },
 )

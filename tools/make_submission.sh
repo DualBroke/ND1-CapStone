@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 제출용 ZIP 만들기.  bash tools/make_submission.sh "학과 학번 이름"
 #   -> 상위 폴더에 "ND1 캡스톤디자인_학과 학번 이름.zip"
-# 나레이션을 넣은 영상은 docs/데모영상.mp4 로 바꿔 둔 뒤 실행한다. logs/와 .git은 넣지 않는다.
+# 나레이션을 넣은 영상은 docs/데모영상.mp4 로 바꿔 둔 뒤 실행한다. logs/와 .git, 개인 일정(schedule_my.yaml)은 넣지 않는다.
 cd "$(dirname "$0")/.."
 WHO="$1"
 [ -z "$WHO" ] && { echo '쓰는 법: bash tools/make_submission.sh "학과 학번 이름"'; exit 1; }
@@ -16,7 +16,7 @@ need = ["README.md", "docs/Runbook.md", "docs/데모영상.mp4", "docs/결과보
 missing = [n for n in need if not (root / n).exists()]
 if missing:
     sys.exit("빠진 제출물: " + ", ".join(missing))
-skip = {".git", "logs", "__pycache__", ".vscode", "build", "install", "log"}
+skip = {".git", "logs", "__pycache__", ".vscode", "build", "install", "log", "schedule_my.yaml"}
 out = root.parent / (name + ".zip")
 n = 0
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:

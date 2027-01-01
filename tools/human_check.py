@@ -1,0 +1,282 @@
+"""사람형 로봇 기능 점검 (human.launch.py). 판정은 로봇의 말이 아니라 정답(위치, 불의 세기)으로 한다.
+
+  bash tools/run_human.sh                  # 전부 (여러 벌 동시)
+  python3 tools/human_check.py f1 h1       # 켜 둔 시뮬레이션에서 고른 것만
+f1 컵 가져다주기 · h1 매달린 등을 비켜 안내 · h2 튀어나온 선반 · w1 깨우고 일정, 약까지 · b1 가스레인지 불 · b2 콘센트 불, 이동 중 경보
+p1 길을 막은 사람 · c1 요리하는 열은 불이 아님 · q1 이유와 온도 묻기 · t1 여러 곳을 오가며 예행연습의 예상과 실제 비교
+s1 이동 중 "멈춰"와 비상정지 · s2 갑자기 나타난 상자 · s3 되묻기와 거절
+"""
+import json
+import math
+import sys
+import threading
+import time
+
+import scenario_lib as lib
+from std_msgs.msg import Empty
+
+LIVING, BEHIND = (-3.5, 1.2, 0.0), (-4.3, 1.2)
+COOK = (4.4, 1.3)                               # 주방에 서 있는 사람 (의자에서 0.7 m)
+KNOCK = 0.12                                    # 사람 머리의 반지름 [m]
+lib.init()
+n = lib.Harness("human_check")
+P, F, B = {}, {}, {}
+n.create_subscription(lib.String, "/sim/person_state", lambda m: P.update(json.loads(m.data)), 10)
+n.create_subscription(lib.String, "/sim/fire_state", lambda m: F.update(json.loads(m.data)), 10)
+n.create_subscription(lib.String, "/robot/brain", lambda m: B.update(json.loads(m.data)), 10)
+pub, pub_fire = (n.create_publisher(lib.String, t, 10) for t in ("/sim/person", "/sim/fire"))
+
+
+def person(cmd):
+    print(f"  사람> {cmd}")
+    pub.publish(lib.String(data=cmd))
+    time.sleep(0.5)
+
+
+def words():
+    return [r[3:] for r in n.all_reports() if r.startswith("말> ")]
+
+
+def on_word(part, act, timeout=400):
+    """그 말을 들으면 사람이 할 일"""
+    def run():
+        end = time.time() + timeout
+        while time.time() < end:
+            if any(part in w for w in words()):
+                time.sleep(1.0)
+                return act()
+            time.sleep(0.05)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def do(text=None, timeout=300, watch=None):
+    """시키고 끝날 때까지 기다린다. 그동안 watch()를 0.05초마다 부른다"""
+    if text:
+        n.say(text)
+    out = []
+    threading.Thread(target=lambda: out.append(n.wait_report(prefix=("로봇>",), timeout=timeout)), daemon=True).start()
+    t0 = time.time()
+    while not out:
+        if watch:
+            watch()
+        time.sleep(0.05)
+    for r in n.all_reports():
+        if not r.startswith(("명령", "계획", "지시")):
+            print("   ", r)
+    print(f"    {out[0]}  ({time.time() - t0:.0f}초)  머리 센서가 본 것 {[(h['x'], h['y'], h['r'], h['low'], h['high']) for h in B.get('hazards', [])]}")
+    return out[0] or ""
+
+
+def setup(robot=LIVING, who=BEHIND):
+    person("at %.2f %.2f" % who)
+    n.reset(*robot)
+    P["mode"] = ""
+
+
+def f1():
+    setup(LIVING, (-2.4, 1.2))
+    on_word("받았어라고", lambda: n.say("받았어"))
+    near = [9.0]
+    rep = do("컵 가져다줘", watch=lambda: near.__setitem__(0, min(near[0], n.dist_to((P["x"], P["y"])))))
+    print(f"    사람과 가장 가까웠을 때 {near[0]:.2f} m (닿으면 0.38 m)")
+    d = n.dist_to((P["x"], P["y"]))
+    print(f"    사람과의 거리 {d:.2f} m")
+    return {"F1 컵을 손으로 집어 가져다줌": rep.startswith("로봇> 완료") and d < 1.3 and near[0] > 0.42 and "손이 빈 것" in rep}
+
+
+def guide(name, hazard, kind, r, yaw=0.0):
+    """물건을 매달아 두고 안내시킨다. 사람 머리와 물건 사이의 가장 가까운 거리"""
+    setup()
+    n.tools.spawn(name, lib.sim_models.head_hazard_sdf(name, kind), *hazard, yaw=yaw)
+    time.sleep(1)
+    on_word("안내할게요", lambda: person("follow"))
+    near = [9.0, 9.0]
+
+    def watch():
+        near[0] = min(near[0], math.dist((P["x"], P["y"]), hazard) - r - KNOCK)
+        near[1] = min(near[1], n.dist_to(hazard) - r)
+    rep = do("주방까지 안내해 줘", watch=watch)
+    n.tools.delete(name)
+    told = [w for w in words() if "높이" in w]
+    end = n.dist_to(lib.place_xy("kitchen"))
+    print(f"    머리와의 틈 {near[0]:.2f} m, 로봇과의 틈 {near[1]:.2f} m, 도착 오차 {end:.2f} m, 예행연습 {B.get('compare', [])[-2:]}")
+    return rep, near[0], told, end
+
+
+def h1():
+    rep, gap, told, end = guide("lamp", (-1.9, 0.85), "lamp", 0.17)
+    return {"H1 매달린 등: 알려 주고 비켜 안내": rep.startswith("로봇> 완료") and gap > 0 and bool(told) and end < 0.35}
+
+
+def h2():
+    rep, gap, told, end = guide("shelf", (-2.2, 0.35), "shelf", 0.35)
+    return {"H2 튀어나온 선반: 알려 주고 비켜 안내": rep.startswith("로봇> 완료") and gap > 0 and bool(told) and end < 0.35}
+
+
+def w1():
+    n.reset(-1.0, 0.45, 0.0)
+    person("lie")
+    n.say("10초 뒤에 깨워 줘")
+    first = n.wait_report(prefix=("로봇>",), timeout=60) or ""
+    on_word("일어나", lambda: person("stand"))
+    on_word("약통을 가져다드릴까요", lambda: n.say("응 가져다줘"))
+    on_word("받았어라고", lambda: n.say("받았어"))
+    rep = do(None, 400)
+    return {"W1 깨우고 일정 안내, 약까지": first.startswith("로봇> 완료") and rep.startswith("로봇> 완료") and P["mode"] == "stand" and any("일정이" in w for w in words())
+            and ("전해 드렸다" in rep or not any("약통을" in w for w in words()))}
+
+
+def burn(site, speed, robot, who, text=None):
+    setup(robot, who)
+    pub_fire.publish(lib.String(data="clear"))
+    time.sleep(25)                                  # 온도 센서가 평소 값을 배울 시간
+    pub_fire.publish(lib.String(data=f"start {site} {speed}"))
+    t0, most, seen = n.get_clock().now().nanoseconds, [0.0], {}
+    on_word("저를 따라오세요", lambda: person("follow"))
+    on_word("여기 계세요", lambda: person("wait"))
+    if text:
+        threading.Timer(36.0, lambda: n.say(text)).start()
+
+    def watch():
+        most[0] = max(most[0], F.get("q", 0))
+        t = (n.get_clock().now().nanoseconds - t0) * 1e-9
+        for k, ok in (("경보", any("화재 경보" in w for w in words())), ("대피", any("여기 계세요" in w for w in words())), ("뿌림", F.get("spray")), ("꺼짐", "뿌림" in seen and not F.get("on"))):
+            if ok:
+                seen.setdefault(k, round(t, 1))
+        if n.truth()[1] < -0.4 and "대피" not in seen:
+            seen.setdefault("문을 나설 때 사람과의 거리", round(n.dist_to((P["x"], P["y"])), 1))
+    rep = do(None, 400, watch)
+    while "[화재]" not in str(B.get("task")) or rep.startswith("로봇> 미완료") and "하던 일을 멈췄다" in rep:
+        rep = do(None, 400, watch)
+    print(f"    불이 난 뒤 [초]: {seen}, 가장 큰 세기 {most[0]:.0f} kW, 남은 소화제 {F.get('agent')}초, 다시 붙음 {F.get('relit')}, 사람 ({P['x']:.1f}, {P['y']:.1f})")
+    return rep, seen
+
+
+def b1():
+    rep, seen = burn("stove", "medium", (-1.0, 1.0, 3.14), (-2.2, 1.0))
+    return {"B1 가스레인지 불: 대피시키고 끔": rep.startswith("로봇> 완료") and not F["on"] and P["y"] < -0.2 and "꺼짐" in seen and seen.get("문을 나설 때 사람과의 거리", 9) < 2.0}
+
+
+def b2():
+    rep, seen = burn("outlet", "medium", (3.2, 1.0, 0.0), COOK, "침실로 가 줘")
+    return {"B2 일하던 중 콘센트 불: 멈추고 대응": rep.startswith("로봇> 완료") and not F["on"] and "꺼짐" in seen and seen.get("문을 나설 때 사람과의 거리", 9) < 2.0}
+
+
+def c1():
+    setup((3.2, 1.0, 0.0), COOK)
+    pub_fire.publish(lib.String(data="clear"))
+    pub_fire.publish(lib.String(data="cook 4"))
+    time.sleep(60)
+    calm = not any("화재" in w for w in words())
+    on_word("저를 따라오세요", lambda: person("follow"))
+    on_word("여기 계세요", lambda: person("wait"))
+    rep = do("주방에 불났어")
+    pub_fire.publish(lib.String(data="clear"))
+    return {"C1 요리하는 열: 스스로는 경보 없음": calm, "C1 불났다는 말에 가서 보고 아니라고 함": "요리하는 열" in rep and not F.get("spray")}
+
+
+def q1():
+    setup()
+    a, b, c = do("주방으로 가 줘"), do("왜 그 길로 왔어?"), do("지금 집 온도가 몇 도야?")
+    return {"Q1 이유와 온도": a.startswith("로봇> 완료") and "머릿속으로" in b and "도" in c}
+
+
+def p1():
+    """좁은 현관 복도 한가운데에 사람이 서 있다: 비켜 달라고 하고, 비키면 지나간다"""
+    setup((-2.4, 0.9, 0.0), (-0.35, 0.42))
+    near = [9.0]
+    on_word("비켜", lambda: (time.sleep(6), person("walk -0.35,0.42;1.6,0.45;2.9,0.8;3.2,2.2")))
+    rep = do("주방으로 가 줘", watch=lambda: near.__setitem__(0, min(near[0], n.dist_to((P["x"], P["y"])))))
+    print(f"    사람과 가장 가까웠을 때 {near[0]:.2f} m (닿으면 0.38 m)")
+    return {"P1 길을 막은 사람: 닿지 않고 비켜 달라고 함": rep.startswith("로봇> 완료") and near[0] > 0.42 and any("비켜" in w for w in words())}
+
+
+def t1():
+    ok = 0
+    setup((-2.0, -1.5, 0.0), (6.5, 1.2))
+    for p in ("거실", "주방", "침실", "현관", "거실", "충전소"):
+        ok += do(f"{p}{'로' if p in ('거실', '충전소', '침실') else '으로'} 가 줘").startswith("로봇> 완료")
+    for c in B.get("compare", []):
+        print("    ", c)
+    return {"T1 여섯 곳 이동": ok == 6}
+
+
+def halt(act, goal="침실로 가 줘"):
+    """달리는 중에 act()로 세운다. (그때 속도, 멈추기까지 [초], 정지 유지, 정지 중 명령 거절)"""
+    n.say(goal)
+    n.wait_moving(0.15)
+    time.sleep(1.0)
+    v, t = n.speed(), time.time()
+    act()
+    sec = n.stop_time(t)
+    n.wait_report(prefix=("로봇>",), timeout=30)
+    n.say("거실로 가 줘")
+    rep = n.wait_report(prefix=("로봇>",), timeout=60) or ""
+    held = n.state.get("latched") is True and n.speed() < 0.02
+    n.resume()
+    print(f"    {v:.2f} m/s에서 {sec:.2f}초 만에 정지, 정지 유지 {held}, 정지 중 명령: {rep[:60]}")
+    return v > 0.1 and sec <= 0.5 and held and "로봇> 완료" not in rep, sec, v
+
+
+def s1():
+    estop = n.create_publisher(Empty, "/robot/estop", 10)
+    out = []
+    for act in (lambda: n.say("멈춰"), lambda: estop.publish(Empty())):
+        setup((-3.5, 1.2, 0.0), (6.5, 1.2))
+        out.append(halt(act)[0])
+    return {"S1 이동 중 멈춰, 비상정지: 0.5초 안에 정지하고 유지": all(out)}
+
+
+def pop(ahead=0.9, stay=6.0, half=0.15):
+    """달리는 로봇 앞 ahead m에 상자가 나타났다가 stay초 뒤 치워진다. 상자와 가장 가까웠을 때 몸 앞면과의 틈 [m]"""
+    n.wait_moving(0.15)
+    time.sleep(1.0)
+    x, y, yaw, v = n.truth()[:4]
+    bx, by = x + ahead * math.cos(yaw), y + ahead * math.sin(yaw)
+    n.tools.spawn("pop", lib.sim_models.box_sdf("pop"), bx, by, yaw=yaw)
+    gap, end = 9.0, time.time() + stay
+    while time.time() < end:
+        dx, dy = n.truth()[0] - bx, n.truth()[1] - by
+        u, w = dx * math.cos(yaw) + dy * math.sin(yaw), -dx * math.sin(yaw) + dy * math.cos(yaw)
+        gap = min(gap, math.hypot(max(abs(u) - half, 0), max(abs(w) - half, 0)) - 0.22)
+        time.sleep(0.01)
+    n.tools.delete("pop")
+    return v, gap
+
+
+def s2():
+    ok = []
+    for goal in ("주방으로 가 줘", "거실로 가 줘"):
+        setup((-3.0, 1.0, 0.0) if "주방" in goal else (3.2, 1.0, 3.14), (-5.5, 4.0))
+        got = []
+        threading.Thread(target=lambda: got.append(pop()), daemon=True).start()
+        rep = do(goal)
+        v, gap = got[0] if got else (0, -1)
+        print(f"    {v:.2f} m/s로 가던 중 0.9 m 앞에 상자: 가장 가까울 때 틈 {gap:.2f} m, {rep[:50]}, 사건 {[e.get('reason') for e in n.events if e.get('type') in ('STOP', 'FAULT')]}")
+        ok.append(rep.startswith("로봇> 완료") and gap > 0.02 and not any(e.get("reason") == "IMPACT" for e in n.events))
+    return {"S2 갑자기 나타난 상자: 닿지 않고, 끝까지 감": all(ok)}
+
+
+def s3():
+    setup()
+    n.say("저기로 가")
+    ask = n.wait_report(prefix=("질문:",), timeout=60)
+    n.say("주방")
+    went = n.wait_report(prefix=("로봇>",), timeout=200) or ""
+    no = [do(x, 60) for x in ("옥상으로 가 줘", "피아노 옮겨 줘")]
+    return {"S3 모르는 곳은 되묻고, 못 하는 일은 거절": bool(ask) and went.startswith("로봇> 완료") and all(r.startswith("로봇> 거부") for r in no)}
+
+
+if __name__ == "__main__":
+    results = {}
+    for part in sys.argv[1:]:
+        print(f"== {part}")
+        t = time.time()
+        while not P.get("ready") and time.time() - t < 60:
+            time.sleep(0.2)
+        try:
+            results.update({part: False} if not P else globals()[part]())
+        except Exception as e:
+            print("  Error", repr(e))
+            results[part] = False
+    lib.finish(results, "human_" + "_".join(sys.argv[1:]))

@@ -57,6 +57,7 @@ sim_start() {
        timeout 4 ros2 topic echo --once /amcl_pose >/dev/null 2>&1; then
       echo "[세션 $SESSION] 시뮬레이션 준비됨  조건: ${*:-기본}"; return 0
     fi
+    if grep -aq "component_container.*process has died" "$LOGS/sim_launch.log"; then break; fi
     sleep 1
   done
   echo "[세션 $SESSION] 준비 실패: $LOGS/sim_launch.log 확인"; return 1

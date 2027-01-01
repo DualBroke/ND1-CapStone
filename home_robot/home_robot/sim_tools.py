@@ -6,7 +6,6 @@
   tools.truth                  # 정답 위치 (x, y, yaw, v, w)  /ground_truth
 """
 import math
-import os
 import time
 
 from gazebo_msgs.msg import EntityState
@@ -15,8 +14,9 @@ from geometry_msgs.msg import Pose, PoseWithCovarianceStamped, Twist
 from nav2_msgs.srv import ClearEntireCostmap
 from nav_msgs.msg import Odometry
 
+from .paths import robot_name
 
-ROBOT = os.environ.get("ROBOT") or "burger"            # Gazebo 안의 로봇 이름. Go2로 시험할 때 ROBOT=go2
+ROBOT = robot_name()                                   # Gazebo 안의 로봇 이름 (burger, go2, human)
 ROBOT_Z = 0.275 if ROBOT == "go2" else 0.01            # 옮길 때의 몸 높이 [m]
 
 

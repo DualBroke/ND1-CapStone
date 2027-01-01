@@ -1,6 +1,6 @@
 """places.yaml의 모든 점(장소, 경유점, 순찰·청소 경로)이 지도에서 쓸 수 있는지 확인한다.
 
-  python tools/check_places.py            (Windows, WSL 어디서나. numpy, scipy, PyYAML 필요)
+  python tools/check_places.py [home]     (home: 마당이 있는 집의 지도로. Windows, WSL 어디서나. numpy, scipy, PyYAML 필요)
 
 확인하는 것
   1) 여유 거리: 가장 가까운 벽·가구(지도의 검은 칸)까지 거리 >= CLEAR (기본 0.45 m)
@@ -21,8 +21,8 @@ INFLATE = 0.1               # 앞문 옆 우체통 때문에 문 근처 여유�
 START = (-2.0, -0.5)
 
 
-def load_map():
-    meta = yaml.safe_load(open(ROOT / "maps/house.yaml", encoding="utf-8"))
+def load_map(name=sys.argv[1] if len(sys.argv) > 1 else "house"):
+    meta = yaml.safe_load(open(ROOT / f"maps/{name}.yaml", encoding="utf-8"))
     raw = (ROOT / "maps" / meta["image"]).read_bytes()
     # P5 PGM: 헤더 3줄(형식, 크기, 최댓값) 뒤에 픽셀
     parts, i = [], 0

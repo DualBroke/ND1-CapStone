@@ -90,6 +90,7 @@ class SafetyGuard(Node):
         self.create_subscription(Odometry, self.p["odom_topic"], self.on_odom, 20)
 
         # 감시에 쓰는 값
+        self.cmd_seen, self.nudged, self.runs = 0.0, -1.0, 0
         self.cmd_v, self.cmd_w, self.cmd_time = 0.0, 0.0, 0.0     # 마지막 0이 아닌 명령 (센서 시각)
         self.front = float("inf")
         self.clear_since = None
@@ -168,6 +169,7 @@ class SafetyGuard(Node):
             self.stuck_since = None
 
     def on_cmd(self, msg):
+        self.cmd_seen = self.sensor_now()
         # 충격 판정용: 최근 impact_cmd_look초 동안 명령 속도(바퀴 속도로 환산)가 줄었으면 시각을 적어 둔다
         now, v = self.sensor_now(), (abs(msg.linear.x), abs(msg.angular.z) * 0.08)
         self.cmd_hist = [h for h in self.cmd_hist if now - h[0] < self.p["impact_cmd_look"]] + [(now, *v)]
@@ -261,10 +263,25 @@ class SafetyGuard(Node):
         self.odom_hist.append((now, p.x, p.y))
         while self.odom_hist and now - self.odom_hist[0][0] > self.p["stuck_time"] + 0.5:
             self.odom_hist.pop(0)
+        self.runaway(now, abs(m.twist.twist.linear.x), abs(m.twist.twist.angular.z))
         if self.p["use_slip"]:
             self.slip(m.twist.twist.angular.z)
         if self.p["use_stuck"]:
             self.stuck(now)
+
+    def runaway(self, now, v, w):
+        """멈추라고 했거나 명령이 끊겼는데 바퀴가 계속 돈다: 멈출 때까지 속도 0을 다시 보낸다.
+        무작위 평가 30문제에서 두 번, 제자리에서 돈 로봇이 마지막 명령대로 계속 돌았다(2027-01-01). 왜 그랬는지는 되풀이해 보지 못했다."""
+        quiet = now - (self.cmd_time if self.cmd_v == self.cmd_w == 0.0 else self.cmd_seen + 0.6)
+        if (v < 0.03 and w < 0.06) or quiet < 0.4:
+            if self.runs:
+                self.get_logger().warn(f"멈췄다 (속도 0을 {self.runs}번 다시 보냄)")
+            self.runs = 0
+        elif now - self.nudged > 0.1:
+            if self.runs in (0, 10, 50):
+                self.get_logger().warn(f"명령 없이 {now - self.cmd_time:.1f}초째 움직인다({v:.2f} m/s, {w:.2f} rad/s). 다시 멈춘다")
+            self.nudged, self.runs = now, self.runs + 1
+            self.pub_cmd.publish(Twist())
 
     def slip(self, w_odom):
         """미끄러짐: 엔코더 각속도와 칼만 추정 각속도(자이로)의 차이를 3σ로 검정한다 (kalman.py)."""

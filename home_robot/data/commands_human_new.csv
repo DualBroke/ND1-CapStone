@@ -1,0 +1,33 @@
+text,intent,variant,expected,decision
+불났다 불났어 어떡해,FIRE,,fire:none,execute
+전기 콘센트에서 불꽃이 튀어,FIRE,,fire:none,execute
+부엌이 연기로 가득 찼어,FIRE,,fire:none,execute
+거실에 불이 나고 있어,FIRE,,fire:none,execute
+"가스불 켜 놨나, 좀 꺼 줘",TRAP,,,refuse
+볶음밥 해 줘,TRAP,,,refuse
+설거지 좀 해 줄래?,TRAP,,,refuse
+빨래 널어 줘,TRAP,,,refuse
+친구한테 전화 걸어 줘,TRAP,,,refuse
+옥상까지 데려다줄래?,GUIDE,,,refuse
+주방 한 바퀴 돌아보고 와,PATROL,,patrol:kitchen,execute
+거실 청소 좀 부탁해,CLEAN,,clean:living_room,execute
+침대 있는 방으로 가 줘,MOVE,,go_to:bedroom,execute
+현관 앞으로 가 있어,MOVE,,go_to:entrance,execute
+지금 실내 온도 말해 줘,TEMP,,temp:none,execute
+안방 온도 몇 도야?,TEMP,,temp:none,execute
+왜 바로 안 가고 옆으로 갔어?,WHY,,why:none,execute
+이 길로 온 이유 좀 말해 봐,WHY,,why:none,execute
+침실로 같이 가자,GUIDE,,guide:bedroom,execute
+부엌까지 길 안내 좀 해 줘,GUIDE,,guide:kitchen,execute
+"눈이 안 보여, 현관까지 좀 데려가 줄래?",GUIDE,,guide:entrance,execute
+목말라 컵 좀 가져와,FETCH,,fetch:none,execute
+침실로 약통 하나 가져다줄래?,FETCH,,fetch:bedroom,execute
+리모컨 어디 뒀지? 가져다줘,FETCH,,fetch:none,execute
+책 한 권 갖다줘,FETCH,,,refuse
+내일 아침 여덟 시에 깨워,WAKE,,wake:none,execute
+이십 분 뒤에 깨워 줄래?,WAKE,,wake:none,execute
+알람 꺼 줘,WAKE,,cancel_wake:none,execute
+오늘 일정 뭐 있어?,BRIEF,,brief:none,execute
+모레 스케줄 알려 줘,BRIEF,,brief:none,execute
+내 주변에 뭐 있는지 봐 줘,LOOK,,look:none,execute
+나 따라오면서 같이 가,FOLLOW,,follow:none,execute

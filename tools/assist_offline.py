@@ -8,7 +8,7 @@ import io
 import math
 import os
 import sys
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
@@ -16,6 +16,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "home_robot"))
 os.environ["CAPSTONE_LOG_DIR"] = "/tmp/capstone_offline_logs"
 from home_robot import assist, fetch, hear, order, person, planner, skills, when      # noqa: E402
+from home_robot.demo_time import datetime                                  # noqa: E402
 from home_robot.fake_robot import FakeRobot                              # noqa: E402
 from home_robot.voice import sound_problem                               # noqa: E402
 

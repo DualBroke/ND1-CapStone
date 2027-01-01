@@ -13,3 +13,7 @@ home_robot/resource/* text eol=lf
 *.png binary
 *.csv text eol=lf
 *.jsonl text eol=lf
+*.world    text eol=lf
+*.material text eol=lf
+*.obj      text eol=lf
+*.jpg binary

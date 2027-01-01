@@ -2,6 +2,7 @@
 
   ros2 launch home_robot go2.launch.py            # 화면 없이
   ros2 launch home_robot go2.launch.py gui:=true assist:=true      # 침대와 사람 모형
+  ros2 launch home_robot go2.launch.py world:=home gui:=true       # 마당이 있는 집 (처음 한 번 bash tools/setup_home.sh)
   에이전트는 app.launch.py robot:=go2 로 켠다.
 Go2 패키지의 launch와 다른 점
   - 월드는 우리 집(house), LiDAR는 270도 대신 360도(안내할 때 뒤의 사람을 봐야 한다), 정답 위치는 /ground_truth 30 Hz
@@ -12,7 +13,7 @@ import subprocess
 import yaml
 from ament_index_python.packages import get_package_share_directory as share
 from launch import LaunchDescription
-from launch.actions import AppendEnvironmentVariable, DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription
+from launch.actions import AppendEnvironmentVariable, DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
@@ -76,6 +77,12 @@ def generate_launch_description():
         return IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(share(pkg), "launch", path)),
                                         launch_arguments=args.items(), condition=cond)
 
+    def house(context):
+        world, plan = sim_models.use_world(LaunchConfiguration("world").perform(context), "go2")
+        return [include("gazebo_ros", "gzserver.launch.py", world=world,
+                        params_file=os.path.join(share("champ_gazebo"), "config/gazebo.yaml")),     # /clock 200 Hz. 기본 10 Hz로는 걸음이 끊겨 제자리에서 비틀거린다
+                include("nav2_bringup", "bringup_launch.py", map=plan, autostart="true", params_file=nav2_params(), **sim)]
+
     # 다리 제어기 두 개를 차례로 켠다. 응답이 유실되면 '이미 올라가 있다'며 실패하고, 관절 값이 없으면 걸은 거리가 0으로 남으므로 켜질 때까지 확인한다
     legs = ExecuteProcess(output="screen", cmd=["bash", "-c", """
 for c in joint_group_effort_controller joint_states_controller; do
@@ -90,10 +97,9 @@ ros2 control list_controllers"""])
     return LaunchDescription([
         DeclareLaunchArgument("gui", default_value="false"),
         DeclareLaunchArgument("assist", default_value="false", description="침대와 사람 모형"),
-        DeclareLaunchArgument("world", default_value=sim_models.write("house.world", sim_models.world_sdf())),
+        DeclareLaunchArgument("world", default_value=os.environ.get("CAPSTONE_WORLD", "house"), description="집: house 또는 home(마당이 있는 집)"),
         AppendEnvironmentVariable("GAZEBO_MODEL_PATH", os.path.dirname(share("go2_description"))),
-        include("gazebo_ros", "gzserver.launch.py", world=LaunchConfiguration("world"),
-                params_file=os.path.join(share("champ_gazebo"), "config/gazebo.yaml")),     # /clock 200 Hz. 기본 10 Hz로는 걸음이 끊겨 제자리에서 비틀거린다
+        OpaqueFunction(function=house),
         include("gazebo_ros", "gzclient.launch.py", IfCondition(LaunchConfiguration("gui"))),
         include("champ_bringup", "bringup.launch.py", description_path=urdf(), joints_map_path=cfg + "/joints/joints.yaml",
                 links_map_path=cfg + "/links/links.yaml", gait_config_path=gait(cfg), robot_name="go2", gazebo="true",
@@ -102,8 +108,6 @@ ros2 control list_controllers"""])
         Node(package="gazebo_ros", executable="spawn_entity.py", output="screen",
              arguments=["-entity", "go2", "-topic", "/robot_description", "-timeout", "120", "-x", str(START[0]),
                         "-y", str(START[1]), "-z", "0.275"]),
-        include("nav2_bringup", "bringup_launch.py", map=os.path.join(share("home_robot"), "maps/house.yaml"), autostart="true",
-                params_file=nav2_params(), **sim),
         Node(package="home_robot", executable="go2_body", output="screen"),
         Node(package="home_robot", executable="person_sim", output="screen", condition=IfCondition(LaunchConfiguration("assist"))),
         legs,

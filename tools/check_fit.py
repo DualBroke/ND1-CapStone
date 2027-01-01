@@ -13,12 +13,13 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "home_robot"))
 from home_robot.map_check import THROUGH_MAX, MapCheck             # noqa: E402
+from home_robot.paths import map_yaml                  # noqa: E402
 
 EXP = ROOT / "logs/experiments"
 
 
 def main():
-    check, got = MapCheck(), {"보통": [], "미끄러움": [], "틀린 위치": []}
+    check, got = MapCheck(map_yaml("house")), {"보통": [], "미끄러움": [], "틀린 위치": []}
     for f in sorted(EXP.glob("loc_*/*.npz")):
         if f.parent.name == "loc_places":
             continue

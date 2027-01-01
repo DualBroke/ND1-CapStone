@@ -23,6 +23,18 @@ BED = (0.55, 1.95)                       # 침대 가운데 (0.9 x 1.6 m, 높이
 LIE = (0.55, 2.65)                       # 누웠을 때 발의 위치, 머리는 -y 쪽
 STAND = (1.4, 2.5)                       # 일어나 서는 자리
 GAP, SPEED = 0.8, 0.3                    # 로봇과 두는 거리 [m], 걷는 속도 [m/s]
+RISE = 2.0                               # 눕거나 일어나는 데 걸리는 시간 [s]
+FLAT = (0.5, 0.5, -0.5, 0.5)             # 누운 방향 (w, x, y, z): 천장을 보고, 머리는 -y 쪽
+
+
+def between(a, b, u):
+    """두 방향 사이의 방향 (w, x, y, z)"""
+    c = sum(p * q for p, q in zip(a, b))
+    b, c = (b, c) if c > 0 else ([-v for v in b], -c)
+    t = math.acos(min(1.0, c))
+    if t < 1e-4:
+        return tuple(b)
+    return tuple((math.sin((1 - u) * t) * p + math.sin(u * t) * q) / math.sin(t) for p, q in zip(a, b))
 
 
 class PersonSim(Node):
@@ -36,6 +48,7 @@ class PersonSim(Node):
         self.speed = SPEED
         self.mode, self.x, self.y, self.yaw = "lie", *LIE, 0.0
         self.path, self.robot, self.last = [], None, None
+        self.body, self.turning = ((*LIE, 0.52), FLAT), None      # 그리는 자세, 눕거나 일어나는 중이면 (시작 시각, 처음 자세)
         self.ready = 0
         self.create_timer(0.05, self.tick)
 
@@ -63,6 +76,8 @@ class PersonSim(Node):
         elif c == "at":
             self.x, self.y = map(float, a[0].split()[:2])
         self.path = [tuple(map(float, p.split(","))) for p in a[0].split(";")] if c == "walk" else []
+        if (c == "stand") != (self.mode == "stand") and "lie" in (c, self.mode):
+            self.turning = self.get_clock().now().nanoseconds * 1e-9, self.body
         self.mode = c
 
     def tick(self):
@@ -90,13 +105,18 @@ class PersonSim(Node):
                     self.y += step * (ty - self.y) / d
                     step = 0
         s = EntityState(name="person", reference_frame="world")
-        s.pose.position.x, s.pose.position.y = float(self.x), float(self.y)
-        if self.mode == "lie":
-            s.pose.position.z, s.pose.orientation.x, s.pose.orientation.w = 0.5, math.sqrt(0.5), math.sqrt(0.5)
-        else:
-            s.pose.orientation.z, s.pose.orientation.w = math.sin(self.yaw / 2), math.cos(self.yaw / 2)
+        p, q = ((self.x, self.y, 0.52), FLAT) if self.mode == "lie" else ((self.x, self.y, 0.0), (math.cos(self.yaw / 2), 0.0, 0.0, math.sin(self.yaw / 2)))
+        if self.turning:
+            t0, (p0, q0) = self.turning
+            u = min(1.0, max(0.0, (now - t0) / RISE))
+            u, self.turning = u * u * (3 - 2 * u), self.turning if u < 1 else None
+            p, q = tuple(a + u * (b - a) for a, b in zip(p0, p)), between(q0, q, u)
+        self.body = p, q
+        s.pose.position.x, s.pose.position.y, s.pose.position.z = map(float, p)
+        o = s.pose.orientation
+        o.w, o.x, o.y, o.z = map(float, q)
         self.move.call_async(SetEntityState.Request(state=s))
-        self.pub.publish(String(data=json.dumps({"mode": self.mode, "x": self.x, "y": self.y,
+        self.pub.publish(String(data=json.dumps({"mode": self.mode, "x": self.x, "y": self.y, "yaw": self.yaw,
                                                  "left": len(self.path), "ready": self.ready > 2})))
 
 

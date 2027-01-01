@@ -48,6 +48,15 @@ class Seer:
         return np.c_[x[free], y[free]]
 
 
+    def off_wall(self, pts):
+        """지도의 벽과 가구에서 떨어진 점만 (near m)"""
+        i = np.floor((pts[:, 0] - self.m.ox) / self.m.res).astype(int)
+        j = self.m.occ.shape[0] - 1 - np.floor((pts[:, 1] - self.m.oy) / self.m.res).astype(int)
+        ok = (i >= 0) & (i < self.m.occ.shape[1]) & (j >= 0) & (j < self.m.occ.shape[0])
+        ok[ok] = ~self.near[j[ok], i[ok]]
+        return pts[ok]
+
+
 def blobs(pts, gap=0.12):
     """이어진 점끼리 묶는다: [(x, y, 폭), ...]"""
     if len(pts) == 0:

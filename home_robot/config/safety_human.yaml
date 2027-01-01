@@ -1,0 +1,8 @@
+# 사람형 로봇으로 켤 때 safety.yaml 위에 덮어쓰는 값 (app.launch.py robot:=human)
+safety_guard:
+  ros__parameters:
+    # 몸 반지름이 0.22 m라 거리를 늘린다. LiDAR는 몸 가운데에서 0.03 m 뒤에 있어, 0.36 m에서 멈추면 몸 앞면에 0.11 m가 남는다.
+    # 작업대 앞(가운데에서 0.45 m)에 설 수 있는 가장 큰 값이다.
+    stop_dist: 0.36
+    caution_dist: 0.60
+    clear_dist: 0.55

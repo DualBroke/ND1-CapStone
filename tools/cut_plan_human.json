@@ -1,0 +1,22 @@
+[
+{"title": "움직이기 전에 수백 번 해 보는\n사람형 돌봄 로봇", "sub": "ND1 캡스톤 디자인 · Gazebo 시뮬레이션", "sec": 5},
+{"title": "1. 깨우고, 일정을 알리고, 약을 챙기는 비서", "sec": 3},
+{"dir": "logs/s61", "from": 68, "to": 108, "view": "film", "speed": 5, "text": "“10초 뒤에 깨워 줘” → 침대 옆으로 갑니다"},
+{"dir": "logs/s61", "from": 108, "to": 122, "view": "film", "speed": 1.4, "text": "“일어나실 시간이에요” → 일어섰는지 LiDAR로 확인합니다"},
+{"dir": "logs/s61", "from": 122, "to": 143, "view": "both", "card": [374, 594], "speed": 2, "text": ""},
+{"dir": "logs/s61", "from": 145, "to": 169, "view": "film", "speed": 6, "text": "“약통을 가져다드릴까요?” “응, 가져다줘”"},
+{"dir": "logs/s61", "from": 169, "to": 180, "view": "film", "speed": 1.5, "text": "작업대에서 약통을 손으로 집습니다"},
+{"dir": "logs/s61", "from": 184, "to": 210, "view": "film", "speed": 6, "text": ""},
+{"dir": "logs/s61", "from": 210, "to": 220, "view": "film", "speed": 1.5, "text": "“제 손에서 가져가세요” “받았어”"},
+{"title": "2. 머리 높이까지 살피는 안내", "sub": "바닥의 LiDAR에는 매달린 등이 보이지 않습니다", "sec": 4},
+{"dir": "logs/s61", "from": 10, "to": 28, "view": "both", "speed": 0.8, "text": ""},
+{"dir": "logs/s61", "from": 28, "to": 46, "view": "both", "speed": 2, "text": ""},
+{"title": "3. 불이 나면", "sub": "온도로 알아채고, 사람을 먼저 내보내고, 소화기로 끕니다", "sec": 4},
+{"dir": "logs/s62", "from": 92, "to": 104, "view": "stage", "speed": 1, "text": ""},
+{"dir": "logs/s62", "from": 104, "to": 134, "view": "both", "card": [374, 594], "speed": 2.5, "text": ""},
+{"dir": "logs/s62", "from": 150, "to": 176, "view": "film", "speed": 3, "text": "현관의 소화기를 듭니다"},
+{"dir": "logs/s62", "from": 184, "to": 202, "view": "film", "speed": 5, "text": "사람은 밖에 두고, 로봇만 불 앞으로 갑니다"},
+{"dir": "logs/s62_old", "from": 276, "to": 291, "view": "film", "speed": 1, "text": "열화상으로 겨누고 끕니다"},
+{"dir": "logs/s62", "from": 212, "to": 236, "view": "stage", "speed": 3, "text": ""},
+{"title": "먼저 해 보고, 보이게 설명하고,\n사람부터 지킵니다", "sub": "모두 시뮬레이션이며, 119 신고는 모의입니다", "sec": 6}
+]

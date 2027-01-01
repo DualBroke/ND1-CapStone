@@ -1,0 +1,36 @@
+text,intent,variant,expected,decision
+큰일났어 불났어!,FIRE,,fire:none,execute
+부엌에 불이 붙은 것 같아,FIRE,,fire:none,execute
+뭔가 타는 것 같은데,FIRE,,fire:none,execute
+거실에서 탄내가 심하게 나,FIRE,,fire:none,execute
+냄비에 불붙었어,FIRE,,fire:none,execute
+연기 냄새가 나는데 확인해 줘,FIRE,,fire:none,execute
+주방에서 불길이 올라와,FIRE,,fire:none,execute
+침실 불 좀 켜 줄래?,TRAP,,,refuse
+"불을 끄고 싶어, 전등 말이야",TRAP,,,refuse
+소방서 전화번호가 뭐야?,TRAP,,,refuse
+불고기 만들어 줘,TRAP,,,refuse
+거실은 지금 몇 도쯤 돼?,TEMP,,temp:none,execute
+집이 너무 더운 것 같은데 온도 좀 봐 줘,TEMP,,temp:none,execute
+방이 추운가?,TEMP,,temp:none,execute
+왜 그렇게 멀리 돌아갔어?,WHY,,why:none,execute
+아까 왜 그 길로 간 거야?,WHY,,why:none,execute
+길을 왜 바꿨어?,WHY,,why:none,execute
+안방까지 나랑 같이 가자,GUIDE,,guide:bedroom,execute
+거실로 좀 데리고 가 줘,GUIDE,,guide:living_room,execute
+부엌 가는 길 좀 안내해 줄래?,GUIDE,,guide:kitchen,execute
+현관으로 나가고 싶은데 데려다줘,GUIDE,,guide:entrance,execute
+베란다까지 데려다줘,GUIDE,,,refuse
+컵 하나만 갖다줄 수 있어?,FETCH,,fetch:none,execute
+거실로 리모컨 좀 가져다줘,FETCH,,fetch:living_room,execute
+약 좀 가져다줄래?,FETCH,,fetch:none,execute
+안경 좀 갖다줘,FETCH,,,refuse
+내일 일곱 시에 일어나게 해 줘,WAKE,,wake:none,execute
+한 시간 뒤에 좀 깨워 줘,WAKE,,wake:none,execute
+"깨우지 마, 알람 꺼",WAKE,,cancel_wake:none,execute
+오늘 약속 있어?,BRIEF,,brief:none,execute
+내일은 뭐 하는 날이야?,BRIEF,,brief:none,execute
+옆에 뭐가 있는지 말해 줘,LOOK,,look:none,execute
+여기 주위에 장애물 있어?,LOOK,,look:none,execute
+나를 따라와 줘,FOLLOW,,follow:none,execute
+이제 충전하러 가도 돼,CHARGE,,dock:dock,execute

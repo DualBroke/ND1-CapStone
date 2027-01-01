@@ -14,11 +14,12 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "home_robot"))
 from home_robot.map_check import MapCheck             # noqa: E402
+from home_robot.paths import map_yaml                  # noqa: E402
 
 EXP = ROOT / "logs/experiments"
 RES, SIGMA, Z_HIT, Z_RAND, MAX_DIST, N = 0.05, 0.2, 0.5, 0.5, 2.0, 1000
 BEAMS = np.deg2rad(np.arange(0, 360, 6))
-M = MapCheck()
+M = MapCheck(map_yaml("house"))
 
 
 def wrap(a):

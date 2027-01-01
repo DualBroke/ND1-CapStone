@@ -14,7 +14,7 @@ import math
 import numpy as np
 import yaml
 
-from .paths import PKG_ROOT, config_dir
+from .paths import map_yaml
 
 THROUGH_MAX = 0.05      # 이보다 크면 위치를 믿지 않는다 (아래 NEAR와 함께 정함)
 NEAR_YAW = np.deg2rad(np.arange(-30, 31, 5))        # 추정 위치에서 이만큼 안의 자세 가운데 가장 잘 맞는 것으로 본다
@@ -76,8 +76,7 @@ def read_pgm(path):
 
 class MapCheck:
     def __init__(self, path=None):
-        path = path or next(d / "house.yaml" for d in (PKG_ROOT / "maps", config_dir().parent / "maps")
-                            if (d / "house.yaml").exists())
+        path = path or map_yaml()
         info = yaml.safe_load(open(path, encoding="utf-8"))
         self.occ = read_pgm(path.parent / info["image"]) < 90
         self.res, (self.ox, self.oy) = info["resolution"], info["origin"][:2]
@@ -94,6 +93,17 @@ class MapCheck:
         hit = np.zeros(X.shape, bool)
         hit[ok] = self.wall[j[ok], i[ok]]
         return np.where(hit.any(1), self.steps[hit.argmax(1)], 9.0)
+
+    def at(self, x, y, grid=None):
+        """(x, y)의 칸이 막혔는가. 지도 밖은 막힌 것으로 본다"""
+        i, j = int((x - self.ox) / self.res), self.occ.shape[0] - 1 - int((y - self.oy) / self.res)
+        g = self.occ if grid is None else grid
+        return not (0 <= i < g.shape[1] and 0 <= j < g.shape[0]) or bool(g[j, i])
+
+    def open_line(self, a, b, short=0.0):
+        """a에서 b까지 벽이 없는가 (b 앞 short m는 보지 않는다). 가구는 낮으므로 가리지 않는 것으로 친다"""
+        d = math.dist(a, b)
+        return all(not self.at(a[0] + (b[0] - a[0]) * s / d, a[1] + (b[1] - a[1]) * s / d, self.wall) for s in np.arange(0.1, d - short, 0.04))
 
     def one(self, x, y, yaw, r, angles):
         wall = self.cast(x, y, yaw + angles)

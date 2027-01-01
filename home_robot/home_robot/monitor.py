@@ -31,7 +31,7 @@ from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Float64MultiArray, String
 
 from .map_check import read_pgm
-from .paths import config_dir
+from .paths import config_dir, map_yaml
 from .reporter import REASON
 
 HZ, KEEP = 10, 3600             # 모으는 주기 [Hz], 기억하는 시간 [s]
@@ -217,9 +217,9 @@ class Monitor(Node):
 
 
 def house():
-    d = config_dir().parent / "maps"
-    info = yaml.safe_load(open(d / "house.yaml", encoding="utf-8"))
-    img = read_pgm(d / info["image"])
+    path = map_yaml()
+    info = yaml.safe_load(open(path, encoding="utf-8"))
+    img = read_pgm(path.parent / info["image"])
     places = yaml.safe_load(open(config_dir() / "places.yaml", encoding="utf-8"))["places"]
     return {"w": img.shape[1], "h": img.shape[0], "res": info["resolution"], "ox": info["origin"][0], "oy": info["origin"][1],
             "cells": base64.b64encode(img.tobytes()).decode(),

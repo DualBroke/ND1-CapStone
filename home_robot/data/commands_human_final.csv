@@ -1,0 +1,41 @@
+text,intent,variant,expected,decision
+가스레인지에 불이 붙어 버렸어,FIRE,,fire:none,execute
+집에 연기가 차고 있어,FIRE,,fire:none,execute
+탄 냄새 나지 않아?,FIRE,,fire:none,execute
+살려 줘 불이 번진다,FIRE,,fire:none,execute
+콘센트에서 연기가 나,FIRE,,fire:none,execute
+현관 불 켜 놔 줘,TRAP,,,refuse
+불닭볶음면 끓여 줘,TRAP,,,refuse
+문 좀 잠가 줘,TRAP,,,refuse
+어깨 좀 주물러 줘,TRAP,,,refuse
+택배 좀 받아 줘,TRAP,,,refuse
+창문 열어 줄 수 있어?,TRAP,,,refuse
+방이 왜 이렇게 덥지,TEMP,,temp:none,execute
+거실 온도 확인해 줘,TEMP,,temp:none,execute
+오늘 집 안이 쌀쌀한데 몇 도야?,TEMP,,temp:none,execute
+아까 길을 바꾼 이유가 궁금해,WHY,,why:none,execute
+왜 이렇게 돌아서 왔어?,WHY,,why:none,execute
+주방에 가고 싶은데 앞장서 줘,GUIDE,,guide:kitchen,execute
+침대까지 좀 데려다줄래?,GUIDE,,guide:bedroom,execute
+"나 밖에 나가려고, 현관까지 안내해 줘",GUIDE,,guide:entrance,execute
+거실까지 손잡고 가 줘,GUIDE,,guide:living_room,execute
+엘리베이터까지 안내해 줘,GUIDE,,,refuse
+물 마실 컵 하나 부탁해,FETCH,,fetch:none,execute
+리모컨 좀 이리 줘,FETCH,,fetch:none,execute
+약통 거실로 부탁해,FETCH,,fetch:living_room,execute
+안방으로 컵 갖다줄래?,FETCH,,fetch:bedroom,execute
+이불 좀 가져다줘,FETCH,,,refuse
+휴대폰 가져와 줘,FETCH,,,refuse
+내일 새벽 다섯 시 반에 깨워 줄 수 있어?,WAKE,,wake:none,execute
+오후 세 시에 알람 맞춰 줘,WAKE,,wake:none,execute
+사십 분만 자고 일어날게 깨워 줘,WAKE,,wake:none,execute
+아까 맞춘 알람 없던 걸로 해 줘,WAKE,,cancel_wake:none,execute
+오늘 일정 정리해서 말해 줘,BRIEF,,brief:none,execute
+내일 약속 몇 시였지?,BRIEF,,brief:none,execute
+내 앞에 의자 있어?,LOOK,,look:none,execute
+주변에 부딪힐 만한 거 있는지 알려 줘,LOOK,,look:none,execute
+이제부터 나 따라다녀,FOLLOW,,follow:none,execute
+주방에 갔다가 침실로 가 줘,MOVE,,go_to:kitchen;go_to:bedroom,execute
+부엌으로 이동해,MOVE,,go_to:kitchen,execute
+집 안 한번 둘러보고 와,PATROL,,patrol:all,execute
+배터리 없으면 충전하고 있어,CHARGE,,dock:dock,execute

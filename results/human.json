@@ -1,0 +1,92 @@
+{
+ "detect": {
+  "slow": {
+   "n": 60,
+   "median": 90.5,
+   "min": 74,
+   "max": 118
+  },
+  "medium": {
+   "n": 60,
+   "median": 58.0,
+   "min": 47,
+   "max": 69
+  },
+  "fast": {
+   "n": 60,
+   "median": 38.0,
+   "min": 32,
+   "max": 46
+  }
+ },
+ "cook": {
+  "1.5": {
+   "n": 20,
+   "false_alarm": 0
+  },
+  "3.0": {
+   "n": 20,
+   "false_alarm": 0
+  },
+  "5.0": {
+   "n": 20,
+   "false_alarm": 0
+  }
+ },
+ "size_error": {
+  "n": 24733,
+  "median": 0.063,
+  "within_25": 0.975
+ },
+ "strategy": {
+  "rehearse": {
+   "n": 300,
+   "safe": 0.997,
+   "out": 0.87,
+   "both": 0.87,
+   "in_vain": 0.063,
+   "sec": 205.3
+  },
+  "fight": {
+   "n": 300,
+   "safe": 0.997,
+   "out": 0.987,
+   "both": 0.983,
+   "in_vain": 0.013,
+   "sec": 140.2
+  },
+  "evacuate": {
+   "n": 300,
+   "safe": 0.997,
+   "out": 0.907,
+   "both": 0.907,
+   "in_vain": 0.093,
+   "sec": 209.1
+  },
+  "leave": {
+   "n": 300,
+   "safe": 0.997,
+   "out": 0.0,
+   "both": 0.0,
+   "in_vain": 0.0,
+   "sec": 132.3
+  }
+ },
+ "picks": {
+  "fight": 5,
+  "evacuate": 295,
+  "leave": 0
+ },
+ "head": {
+  "homes": 160,
+  "blind": 0.066,
+  "wise": 0.853,
+  "longer": 1.036
+ },
+ "rehearsal": {
+  "n": 88,
+  "inside": 0.75,
+  "late": 4,
+  "error": 0.073
+ }
+}
