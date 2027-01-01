@@ -50,4 +50,4 @@ grep -a "packages finished" build.log
 echo "[4/4] 확인"
 source env.sh
 for p in go2_description go2_config champ_bringup champ_gazebo robot_localization; do echo "  $p: $(ros2 pkg prefix "$p")"; done
-echo "완료. 켜는 방법은 docs/Runbook.md 3절의 Go2"
+echo "완료. 켜는 방법은 docs/Runbook.md 3.6"
