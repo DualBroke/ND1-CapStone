@@ -11,6 +11,11 @@ STOPS = {"USER_STOP": "멈췄어요.", "E_STOP": "비상정지했어요.",      
          "SLIP": "바퀴가 미끄러져서 멈췄어요." + AGAIN, "STUCK": "무언가에 걸려서 멈췄어요." + AGAIN}
 
 
+def sound(text):
+    """소리로 읽을 글. 음성 합성기는 119를 '백십구'로 읽는다. 화면에는 119로 적는다"""
+    return re.sub(r"(?<![\d.,])119(?!\d|[.,]\d)", "일일구", text)
+
+
 def safety(e):
     """안전 사건에서 소리로 할 말. 없으면 ''"""
     kind, reason = e.get("type"), e.get("reason", "")
@@ -42,7 +47,7 @@ def report(line, said=()):
         return "아직 멈춘 상태예요." + AGAIN
     if "주무시는 동안" in text:
         return ""                               # 자는 사람을 깨우지 않는다. 할 말은 떠나기 전에 했다
-    if "119 신고 내용을 화면에" in text:
+    if "119 신고 내용을 화면에" in text or "상황을 설명했어요" in text:
         return ""                               # 신고할 때, 그리고 곁에 있는 동안 이미 말로 했다
     left = re.sub(r"^(완료|미완료|보고): (못 한 일: 도와드리기\. )?", "", text)
     for s in said:

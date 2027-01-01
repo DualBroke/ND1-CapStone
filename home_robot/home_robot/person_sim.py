@@ -4,6 +4,7 @@
   lie 침대에 눕기 · stand 침대 옆에 서기 · follow 로봇 뒤를 따라 걷기 · wait 그 자리에 서 있기
   fall 그 자리에 말없이 쓰러지기 (wait, walk, follow로 다시 일어남)
   at X Y 그 자리에 놓기 · walk X,Y;X,Y 그 점들을 지나 걷기 · speed V 걷는 속도 [m/s]
+불이 나 있는 동안(/sim/fire_state) 따라 걷는 걸음은 HURRY배로 빨라진다.
 /sim/person_state 로 정답 위치를 알린다. 사람은 다리 두 개(반지름 5 cm)와 몸통으로 된 모형이다.
 """
 import json
@@ -25,6 +26,7 @@ from .walls import BED, COUNTER_BOX, Walls
 LIE = (0.55, 2.65)                       # 누웠을 때 발의 위치, 머리는 -y 쪽
 STAND = (1.4, 2.5)                       # 일어나 서는 자리
 GAP, SPEED = 0.8, 0.3                    # 로봇과 두는 거리 [m], 걷는 속도 [m/s]
+HURRY = 1.5                              # 불이 났을 때 걸음이 빨라지는 정도
 JUMP = 0.5                               # 로봇의 자리가 한 번에 이만큼 바뀌면 순간 이동한 것이다 [m]
 RISE = 2.0                               # 눕거나 일어나는 데 걸리는 시간 [s]
 FLAT = (0.5, 0.5, -0.5, 0.5)             # 누운 방향 (w, x, y, z): 천장을 보고, 머리는 -y 쪽
@@ -57,6 +59,8 @@ class PersonSim(Node):
         self.walls = Walls()
         self.create_subscription(String, "/arm/state", lambda _: self.walls.add(COUNTER_BOX),
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.hurry = False
+        self.create_subscription(String, "/sim/fire_state", lambda m: setattr(self, "hurry", bool(json.loads(m.data).get("on"))), 10)
         self.speed, self.seen = SPEED, None       # seen: 따라 걷는 길에 마지막으로 넣은 로봇의 자리
         self.mode, self.x, self.y, self.yaw = "lie", *LIE, 0.0
         self.path, self.robot, self.last = [], None, None
@@ -115,7 +119,7 @@ class PersonSim(Node):
                 self.add("person", person_sdf("person"), *LIE)
             return
         dt, self.last = min(0.2, now - (self.last or now)), now
-        step = self.speed * dt
+        step = self.speed * (HURRY if self.hurry and self.mode == "follow" else 1.0) * dt
         if self.mode in ("follow", "walk") and not self.turning:
             while self.path and step > 0:
                 if self.mode == "follow" and math.dist((self.x, self.y), self.robot) < GAP:

@@ -21,6 +21,7 @@ from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
 from std_msgs.msg import String
 
+from . import care, speech
 from .hear import understand
 from .stopwords import is_stop
 
@@ -68,7 +69,7 @@ class CommandInput(Node):
         """로봇이 방금 스피커로 낸 말이 마이크로 되돌아온 것인가"""
         if began > self.said_end + 0.7:
             return False
-        return mostly_in(text, self.saying)
+        return mostly_in(text, self.saying) or mostly_in(text, speech.sound(self.saying))      # 화면의 119를 소리로는 일일구라고 읽는다
 
     def on_voice(self, text, began):
         if self.echo(text, began):

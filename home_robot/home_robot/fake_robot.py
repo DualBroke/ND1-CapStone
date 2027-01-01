@@ -16,7 +16,7 @@ class FakeRobot:
         self.deck = ""                       # 사람형: 팔 옆 받침에 올린 물건
         self.tray, self.arm_codes = "", None if arm is None else list(arm)      # 팔이 차례로 돌려줄 코드, None이면 팔 없음
         self.hand, self.sim, self.field, self.map, self.sprayed, self.shown, self.route = hand, fire, None, None, False, {}, None
-        self.things, self.stop_for_fire = [], False
+        self.things, self.stop_for_fire, self.works = [], False, True      # works: 소화기 밸브가 멀쩡한가
         self.down, self.bed = lambda t: None, False      # 쓰러진 사람이 아직 누워 있는가(시각), 침대에 누워 있는가
         if hand or fire:
             from . import fire_model, map_check, paths, rehearse
@@ -88,7 +88,10 @@ class FakeRobot:
         return (400.0 if s.q > 1 else 60 + 12 * s.steady if s.steady else 80.0), 0.0
 
     def spray(self, on):
-        self.sprayed = on
+        self.sprayed = on and self.works
+
+    def valve(self):
+        return {"open": self.sprayed, "left": 12.0} if self.works else None
 
     def turn(self, brief=False, search=False):
         self.pass_time(0.25 if brief else 1.5)

@@ -2,7 +2,7 @@
 # 사람형 로봇 기능 점검: 시뮬레이션 여러 벌(4벌씩)을 동시에 켜서 나눠 돌린다.  결과: logs/s번호/human.txt
 #   bash tools/run_human.sh             # 전부        bash tools/run_human.sh "f1 h1" "b1"   # 고른 것만 (인자 하나 = 한 벌)
 cd "$(dirname "$0")/.."
-[ $# = 0 ] && set -- "f1 h1" "h2 q1" "w1" "b1" "b2" "c1" "t1" "p1" "s1" "s2 s3" "m1" "d1 d2" "d3" "d4"
+[ $# = 0 ] && set -- "f1 h1" "h2 q1" "w1" "b1" "b2" "b3" "c1" "t1" "p1" "s1" "s2 s3" "m1" "d1 d2" "d3" "d4"
 S=${FIRST:-40}; T0=$(date +%s); OUT=(); export SIM_LAUNCH=human.launch.py
 bash tools/ollama_start.sh
 for names in "$@"; do

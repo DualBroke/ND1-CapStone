@@ -20,7 +20,7 @@ from .person import Track, blobs, clock, meters
 from .when import duration, spoken
 
 ALARMS, DAILY = log_dir() / "alarms.json", log_dir() / "alarms_daily.json"      # 한 번만 울리는 알람, 되풀이하는 알람 [{"time", "days"}]
-PACE = {"burger": 0.22, "human": 0.30, "go2": 0.30}      # 로봇이 낼 수 있는 속도 [m/s]
+PACE = {"burger": 0.22, "human": 0.42, "go2": 0.30}      # 로봇이 낼 수 있는 속도 [m/s]. 사람형은 좁은 곳에서 늦추는 것까지 친 평균
 EARLY = 10.0          # 알람보다 이만큼 먼저 침대 옆에 닿게 떠난다 [초]. 길에서 조금 늦어져도 시각을 지킨다
 FAR = 600.0           # 알람이 이보다 멀면 걸리는 시간을 셈하지 않는다 [초]
 ROUNDS, ROUND = 6, 12.0      # 깨우는 횟수, 한 번 말하고 지켜보는 시간 [초]
@@ -482,8 +482,8 @@ def objects(r, me, reach):
 
 
 @skills.listening
-def guide_to(place: str) -> str:
-    """사람을 데리고 place까지 앞장서서 안내한다. 사람이 뒤처지면 기다린다."""
+def guide_to(place: str, rush: str = "") -> str:
+    """사람을 데리고 place까지 앞장서서 안내한다. 사람이 뒤처지면 기다린다. rush: 급하니 말을 줄이고 바로 떠난다(yes)"""
     if blocked := skills.stopped():
         return blocked
     p, r = skills.target(place + "_door") or skills.target(place), skills.robot
@@ -509,7 +509,8 @@ def guide_to(place: str) -> str:
             heard = r.hear()
         if not heard or not re.search("응|네|그래|가|어", heard) or re.search("아니|가지 ?마|안 ", heard):
             return f"실패(RISKY): 미리 해 보니 {skills.ko(place)}까지 {w['n']}번 중 {w['ok']}번만 무사해서 출발하지 않았어요."
-    r.tell(f"{skills.ko(place)}까지 안내할게요. {meters(round(length))}쯤{took}. 제 뒤를 따라오세요.", wait=True)
+    if not rush:
+        r.tell(f"{skills.ko(place)}까지 안내할게요. {meters(round(length))}쯤{took}. 제 뒤를 따라오세요.", wait=True)
     limit = max(length, math.dist(me[:2], (p["x"], p["y"]))) / skills.SPEED + 20
     code, detail = r.escort(p["x"], p["y"], p.get("yaw", 0.0), limit, e.tick)
     me = r.pose()
@@ -526,7 +527,8 @@ def guide_to(place: str) -> str:
         if r.now() - e.track.seen < 0.6 and math.dist(r.pose()[:2], e.track.xy) < 1.5:
             skills.visited.append(place)
             at_door = skills.target(place + "_door") is not None
-            r.tell(f"{skills.ko(place)}에 도착했어요." if not at_door else f"{skills.ko(place)} 문 앞이에요. 바닥이 젖어서 미끄러우니 천천히 들어가세요. 저는 여기서 기다릴게요.", volume=85 if at_door else 70, wait=True)
+            if not rush:
+                r.tell(f"{skills.ko(place)}에 도착했어요." if not at_door else f"{skills.ko(place)} 문 앞이에요. 바닥이 젖어서 미끄러우니 천천히 들어가세요. 저는 여기서 기다릴게요.", volume=85 if at_door else 70, wait=True)
             return (f"성공: 사람과 함께 {skills.ko(place)}{' 앞' if at_door else ''}에 도착했어요(기다린 횟수 {e.waits}, "
                     f"사람과의 거리 평균 {sum(e.gaps) / max(1, len(e.gaps)):.1f} m, 최대 {max(e.gaps, default=0):.1f} m).")
     return f"실패(PERSON_LOST): 로봇은 {skills.ko(place)}에 도착했지만 사람이 따라오지 않았어요."

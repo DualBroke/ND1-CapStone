@@ -16,18 +16,19 @@ import time
 import numpy as np
 
 from . import fire_model as fm
+from . import pace
 from .paths import log_dir
 
 N = 200
 BODY, SHOULDER, HEAD_R = 0.22, 0.18, 0.12        # 부딪히는 반지름: 로봇, 사람 몸, 사람 머리 [m]
 LAG = 0.8                                        # 뒤따르는 사람과의 거리 [m]
 ROBOT_SD, PERSON_SD, SEEN_SD = 0.05, 0.08, 0.04  # 옆으로 벗어나는 정도(로봇, 사람), 물건 위치의 오차 [m]
-SPEED, SPEED_SD = 0.295, 0.020                   # 가는 동안의 빠르기 [m/s]
-WALK, WALK_SD = 0.255, 0.03                      # 사람과 함께 갈 때
-PACE = 0.245                                     # 도는 시간까지 섞은 평균 빠르기 [m/s] (불의 순서를 정할 때)
-SETTLE = 0.5                                     # 출발하고 멈추는 데 더 드는 시간 [s]
-TURN = 2.3                                       # 제자리에서 1 rad 도는 시간 [s]
-PAUSE, PAUSE_S = 0.12, 8.0                       # 도중에 무엇 때문에 멈칫하는 비율과 그 시간 [s]
+REAL, REAL_SD = 0.95, 0.10                       # 혼자 갈 때 실제로 내는 빠르기 / 그 자리에서 낼 수 있는 빠르기(pace.py)
+WALK, WALK_SD = 0.34, 0.04                       # 사람과 함께 갈 때
+PACE, LEAD = 0.40, 0.28                          # 도는 시간까지 섞은 평균 빠르기 [m/s] (불의 순서를 정할 때): 급히 혼자 갈 때, 사람을 데리고 나갈 때
+SETTLE = 2.5                                     # 출발하고 멈추는 데 더 드는 시간 [s]
+TURN = 1.2                                       # 제자리에서 1 rad 도는 시간 [s]
+PAUSE, PAUSE_S = 0.20, 8.0                       # 도중에 무엇 때문에 멈칫하는 비율과 그 시간 [s]
 GOOD = 0.03                                      # 성공률 차이가 이보다 작으면 빠른 쪽
 LOG = log_dir() / "rehearsal.jsonl"
 
@@ -132,7 +133,7 @@ def turning(path, yaw=None, end=None):
     return sum(abs(math.remainder(u - v, 2 * math.pi)) for u, v in zip(a, (yaw, end)) if v is not None)
 
 
-def tries(f, path, hazards=(), person=False, height=1.7, n=N, rng=None, turn=0.0):
+def tries(f, path, hazards=(), person=False, height=1.7, n=N, rng=None, turn=0.0, top=pace.USUAL):
     """길 하나를 n번 가 본다. hazards: [{"x", "y", "r", "low", "high"}] 지도에 없지만 봐서 아는 물건"""
     rng = rng or np.random.default_rng(0)
     k = len(path)
@@ -162,7 +163,9 @@ def tries(f, path, hazards=(), person=False, height=1.7, n=N, rng=None, turn=0.0
     hit = bump | body | head
     first = np.where(hit.any(1), hit.argmax(1), k)
     ln = length(path)
-    v = np.clip(rng.normal(WALK, WALK_SD, n) if person else rng.normal(SPEED, SPEED_SD, n), 0.1, 0.33)
+    mid = f.clear(path[:, 0], path[:, 1])
+    usual = k / sum(1 / pace.narrow(float(c), top) for c in mid)      # 좁은 곳에서 늦추는 것까지 친 평균
+    v = np.clip(rng.normal(WALK, WALK_SD, n), 0.1, pace.GUIDE[1]) if person else usual * np.clip(rng.normal(REAL, REAL_SD, n), 0.4, 1.15)
     sec = SETTLE + TURN * turn + ln / v + rng.exponential(6.0 if person else PAUSE_S, n) * (rng.random(n) < (0.35 if person else PAUSE))
     ok = first == k
     worst, why = None, ""
@@ -184,7 +187,7 @@ def tries(f, path, hazards=(), person=False, height=1.7, n=N, rng=None, turn=0.0
 WAYS = {"fast": ("빠른 길", 0.65, 12.0), "around": ("비켜 가는 길", 0.65, 12.0), "wide": ("넉넉한 길", 0.90, 30.0)}
 
 
-def trip(f, a, b, hazards=(), person=False, height=1.7, seed=None, yaw=None, end=None):
+def trip(f, a, b, hazards=(), person=False, height=1.7, seed=None, yaw=None, end=None, top=pace.USUAL):
     """길마다 N번씩 가 보고 고른다. {"pick", "ways": {이름: 결과}, "why"}. 길이 없으면 None"""
     rng, ways = np.random.default_rng(seed), {}
     for key, (name, margin, weight) in WAYS.items():
@@ -192,7 +195,7 @@ def trip(f, a, b, hazards=(), person=False, height=1.7, seed=None, yaw=None, end
         if key == "around" and p is not None and "fast" in ways and abs(length(p) - ways["fast"]["length"]) < 0.06 and len(p) == len(ways["fast"]["path"]) and np.abs(p - ways["fast"]["path"]).max() < 0.15:
             continue                                        # 비켜 갈 것이 없으면 빠른 길과 같다
         if p is not None and len(p) > 1:
-            ways[key] = {"name": name, **tries(f, p, hazards, person, height, rng=rng, turn=turning(p, yaw, end))}
+            ways[key] = {"name": name, **tries(f, p, hazards, person, height, rng=rng, turn=turning(p, yaw, end), top=top)}
     if not ways:
         return None
     top = max(w["rate"] for w in ways.values())
@@ -235,7 +238,7 @@ def blaze(q0, alpha, legs, person, guide=True, same_room=False, age=None, n=300,
     """불이 났을 때의 세 방법. legs: 길이 [m] {"to_ext", "ext_fire", "to_person", "person_exit", "exit_ext"} (사람을 모르면 to_person 없음)
     person: 사람이 있는 곳을 아는가. guide: 혼자 대피하기 어려운 사람인가. age: 불이 난 뒤 지난 시간(모르면 세기에서 셈한다). same_room: 불과 같은 방에 있는가"""
     rng = np.random.default_rng(seed)
-    v, vp = np.clip(rng.normal(PACE, 0.03, n), 0.12, 0.3), np.clip(rng.normal(PACE - 0.03, 0.03, n), 0.1, 0.3)
+    v, vp = np.clip(rng.normal(PACE, 0.04, n), 0.12, pace.FAST), np.clip(rng.normal(LEAD, 0.04, n), 0.1, pace.GUIDE[1])
     grab, a = np.clip(rng.normal(16, 3, n), 8, 30), alpha * np.exp(rng.normal(0, 0.35, n))
     spread, power = np.clip(rng.normal(fm.SPREAD, 50, n), 60, 400), rng.uniform(7.7, 12.1, n)
     age0 = np.sqrt(max(q0, 1.0) / a) if age is None else np.clip(rng.normal(age, 0.12 * age + 5, n), 5, None)      # 불이 난 뒤 지난 시간

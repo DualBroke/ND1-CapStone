@@ -12,7 +12,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "home_robot"))
 os.environ["CAPSTONE_LOG_DIR"], os.environ["ROBOT"] = "/tmp/capstone_offline_logs/human", "human"
-from home_robot import assist, care, fall, fetch, fire, fire_model as fm, map_check, order, overhead, paths, planner, rehearse, skills      # noqa: E402
+from home_robot import assist, care, fall, fetch, fire, fire_model as fm, map_check, order, overhead, pace, paths, planner, rehearse, skills, speech      # noqa: E402
 from home_robot.fake_robot import FakeRobot      # noqa: E402
 from home_robot.person import Seer      # noqa: E402
 
@@ -32,6 +32,16 @@ def quiet(f, *a, **k):
 
 skills.load_places()
 P = {k: (v["x"], v["y"]) for k, v in {**skills.PLACES, **skills.VIA}.items()}
+
+print("== 상황에 맞는 속도")
+usual, rush = pace.choose(clear=0.8), pace.choose(True, clear=0.8)
+check("트인 길은 빠르게, 급하면 더 빠르게", usual["v"] == pace.USUAL and rush["v"] == pace.FAST and rush["why"] == "급한 일", (usual, rush))
+slow = {"좁은 길": pace.choose(clear=0.35), "앞에 사람": pace.choose(person=1.0, clear=0.8), "물컵을 들고 감": pace.choose(cup=True, clear=0.8), "사람 걸음에 맞춤": pace.choose(guide=1.2, clear=0.8)}
+check("좁은 길, 사람 앞, 물컵, 안내는 천천히. 까닭도 맞음", all(v["why"] == k and v["v"] <= (pace.CUP if "물컵" in k else pace.BASE) for k, v in slow.items()), slow)
+check("급해도 사람 곁과 좁은 길에서는 늦춤", pace.choose(True, person=1.0, clear=0.8)["v"] == pace.BASE == pace.choose(True, clear=0.3)["v"])
+check("안내: 바짝 따라오면 조금 빨리, 뒤처지면 천천히", pace.choose(guide=0.8)["v"] > pace.choose(guide=1.15)["v"] > pace.choose(guide=1.4)["v"])
+check("앞이 막힐수록 늦춤: 멈추는 거리(반응 0.3초, 감속 1.8 m/s²)가 정지선 밖", all((v := pace.ahead(d, 0.60)) * 0.3 + v * v / 3.6 < d - 0.36 for d in np.arange(0.62, 1.4, 0.05)))
+check("119는 일일구로 읽음", speech.sound("119에 신고할게요. 119 신고 화면, 1190원, 3.119") == "일일구에 신고할게요. 일일구 신고 화면, 1190원, 3.119", speech.sound("119에 신고할게요. 119 신고 화면, 1190원, 3.119"))
 
 print("== 예행연습")
 r = FakeRobot(hand=True)
@@ -76,9 +86,11 @@ for text, want in [("불이야", "fire"), ("주방에 불났어", "fire"), ("연
 print("== 화재 대응")
 
 
-def burn(site, speed, person=None, wait=True, cook=None, seed=0, xy=(-2.0, -1.5)):
+def burn(site, speed, person=None, works=True, cook=None, seed=0, xy=(-2.0, -1.5), ghost=None):
     f = fm.Fire(seed)
-    bot = FakeRobot(*xy, hand=True, fire=f, person=lambda t: tuple(who) if who else None)
+    bot = FakeRobot(*xy, hand=True, fire=f, person=lambda t: ghost if ghost and fire.last.get("agent", 12) < 12 else tuple(who) if who else None)      # ghost: 불을 끈 뒤 사람으로 잘못 본 가구
+    bot.works, bot.notes = works, []
+    bot.notice = bot.notes.append
     who = list(person) if person else None
     go, esc = bot.navigate, bot.escort
 
@@ -100,14 +112,23 @@ def burn(site, speed, person=None, wait=True, cook=None, seed=0, xy=(-2.0, -1.5)
     return bot, f, found, out
 
 
+bot, *_ = burn("stove", "medium", (-3.5, 1.2), ghost=(-3.2, 3.0))
+check("집 안의 가구를 사람으로 잘못 보아도 대피한 사람 곁에서 설명", bot.pose()[1] < -0.3, [round(v, 1) for v in bot.pose()])
 for name, a, want, dead in [("작은 불, 사람은 거실", ("stove", "medium", (-3.5, 1.2)), "완료", True), ("거실 콘센트, 사람은 침실", ("outlet", "medium", (1.2, 3.2)), "완료", True),
                             ("천천히 타는 불, 사람을 모름", ("stove", "slow"), "완료", True), ("빠른 불, 사람은 주방", ("stove", "fast", (3.4, 1.6)), None, None)]:
     bot, f, found, out = burn(*a)
     print("     ", {k: (round(v["rate"], 2), round(v["safe"], 3), v["sec"]) for k, v in bot.shown["rehearsal"]["ways"].items()} if "blaze" in str(bot.shown.get("rehearsal", {}).get("kind")) else "")
     print(f"     알아챔 {found:.0f}초, 고름 {fire.last.get('pick')}, 불 {f.q:.0f} kW, 끝 {bot.t:.0f}초, {out}")
     check(name, (want is None or out.startswith(want)) and (dead is None or (not f.on) == dead) and bot.tray == "", out)
+    if want:
+        said = " ".join(t[2] for t in bot.told)
+        check("  소화기를 갖다 놓고 사람 곁에서 설명, 119 신고와 추가 신고(모의)", "불은 다 꺼졌어요" in said and "다치거나" in said and said.index("불을 껐어요") < said.index("불은 다 꺼졌어요")
+              and (len(a) < 3 or math.dist(bot.xy, bot.person(0)) < 1.3) and bot.notes[0].startswith("[모의] 119 신고: ") and "행복로" in bot.notes[0]
+              and sum("119 추가 신고" in x for x in bot.notes) == (2 if len(a) > 2 else 1) and all("실제로 전화하지 않음" in x for x in bot.notes if "119" in x), (bot.notes, said, bot.xy))
     if len(a) > 2:
         check("  사람이 먼저 밖으로", fire.last.get("led") and math.dist(bot.person(0), P["outside"]) < 1.0, fire.last)
+bot, f, found, out = burn("stove", "medium", (-3.5, 1.2), works=False)
+check("소화기 밸브가 답하지 않으면 가지러 가지 않고 대피만, 다시 신고", "답하지 않아요" in out and bot.tray == "" and fire.last.get("led") and "끄지 못함" in bot.notes[-1] and math.dist(bot.xy, bot.person(0)) < 1.3, (out, bot.notes))
 bot, f, found, out = burn(None, None, cook=4.0)
 check("요리하는 열은 경보를 울리지 않거나 가서 보고 아니라고 함", found is None or "요리" in out, (found, out))
 bot, f, found, out = burn("stove", "fast", None)

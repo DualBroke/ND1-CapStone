@@ -20,7 +20,7 @@ from home_robot import arm_model, human_model, sim_models
 
 GAZEBO_SHARE = "/usr/share/gazebo-11"
 START = (-2.0, -1.5)       # 충전소
-V, W = 0.30, 1.0
+V, W = 0.30, 1.0           # 에이전트의 판단(pace.py)이 없을 때의 속도. 상황에 따라 safety_guard가 0.12~0.65 m/s로 바꾼다
 
 
 def nav2_params():
@@ -42,9 +42,9 @@ def nav2_params():
         p["scan_layer"] = {**layer, "observation_sources": "scan", "scan": scan}
         p["head_layer"] = {**layer, "observation_sources": "head", "head": head, "max_obstacle_height": 2.0}
         p["plugins"] = (["static_layer"] if c[0] == "g" else []) + ["scan_layer", "head_layer", "inflation_layer"]
-    d["controller_server"]["ros__parameters"]["FollowPath"].update(desired_linear_vel=V, lookahead_dist=0.35, min_lookahead_dist=0.25, max_lookahead_dist=0.5,      # 길게 보면 복도 모퉁이를 잘라 돈다
-                                                                   rotate_to_heading_angular_vel=0.9, max_angular_accel=2.0)
-    d["velocity_smoother"]["ros__parameters"].update(max_velocity=[V, 0.0, W], min_velocity=[-V, 0.0, -W], max_accel=[1.2, 0.0, 2.5], max_decel=[-1.8, 0.0, -2.5])
+    d["controller_server"]["ros__parameters"]["FollowPath"].update(desired_linear_vel=V, lookahead_dist=0.35, min_lookahead_dist=0.30, max_lookahead_dist=0.55, use_velocity_scaled_lookahead_dist=True, lookahead_time=1.0,      # 길게 보면 복도 모퉁이를 잘라 돌고, 빠를 때 짧게 보면 흔들린다
+                                                                   rotate_to_heading_angular_vel=1.3, max_angular_accel=3.0)
+    d["velocity_smoother"]["ros__parameters"].update(max_velocity=[V, 0.0, W], min_velocity=[-V, 0.0, -W], max_accel=[1.2, 0.0, 3.0], max_decel=[-1.8, 0.0, -3.5])
     return sim_models.write("nav2_human.yaml", yaml.safe_dump(json.loads(json.dumps(d))))      # 같은 값을 가리키는 표기(&, *)를 ROS가 읽지 못한다
 
 

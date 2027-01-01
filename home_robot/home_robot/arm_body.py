@@ -42,6 +42,7 @@ DECK_Q, DECK_YAW = (0.9514, 0.1446, 1.0969, -2.9884, 2.1622, 3.2965, 1.7158), -1
 DECK_MID = (-0.1307, -0.6017, 0.7974, -1.8215, 0.4244, 1.3915, 1.1584)       # 접은 자세에서 바로 가면 팔꿈치가 몸통에 닿는다: 이 자세를 거쳐 간다
 DECK_UP = 0.055                      # 약통 자리에서 이만큼 곧게 올린 뒤에 팔을 편다
 STIFF = 5000.0                       # 조이는 힘 = STIFF x (물건의 절반 폭 - 목표 폭) [N]
+RUSH = 0.7                           # 소화기를 집을 때는 급하니 팔을 움직이는 시간을 이만큼으로 줄인다
 FAR = (0.0, -20.0, 0.0)
 
 
@@ -174,7 +175,7 @@ class BodyArm(am.Arm):
         q = self.ik(np.asarray(pos, float), a)
         if q is None:
             raise ArmError("OUT_OF_REACH", f"{np.hypot(*pos[:2]):.2f} m")
-        self.wait(sec, q)
+        self.wait(sec * (RUSH if self.target == "extinguisher" else 1.0), q)
 
     def tip(self):
         return self.data.xpos[self.hand] + self.data.xmat[self.hand].reshape(3, 3) @ am.TIP

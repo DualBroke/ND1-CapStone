@@ -19,6 +19,8 @@
 
 /safety/state : {"level", "reason", "latched", "value", "resumed", "time"} (JSON, 래치 QoS, 1 Hz 재발행)
 /safety/event : 사건 하나마다 JSON (reporter가 문장으로 바꾸고 기록한다)
+/robot/pace   : 에이전트가 바라는 속도 {"v", "w", "soft", "why"} (사람형만, pace.py). 1.5초 넘게 안 오면 Nav2에 정해진 속도로 돌아간다
+/safety/speed : {"v": 지금 낼 수 있는 속도, "why": 그 까닭, "wet": 미끄러운 곳의 이름} 그래프용
 /safety/slip  : [ω_odom, ω_imu, ω_kf, 경계(3σ), 검정값, 편향] 미끄러짐 그래프용
 """
 import json
@@ -37,7 +39,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profi
 from sensor_msgs.msg import Imu, LaserScan
 from std_msgs.msg import Empty, Float64MultiArray, String
 
-from . import skills, things
+from . import pace, skills, things
 from .kalman import SlipDetector
 from .stopwords import is_resume, is_stop
 
@@ -112,6 +114,11 @@ class SafetyGuard(Node):
         self.stuck_since = None
         self.limit_on = False
         self.wet, self.normal_speed = None, None            # 미끄러운 곳의 이름, Nav2에 원래 정해진 속도와 가속
+        self.asked_at, self.start_ask, self.set_at = 0.0, None, None      # 그 값을 물은 때, 처음 물은 때, 바꿔 달라고 보내고 답을 기다리기 시작한 때
+        self.pace, self.pace_at = None, 0.0                 # 에이전트가 바라는 속도와 그것을 받은 때
+        self.sent, self.sent_at, self.limits = None, 0.0, None      # Nav2에 마지막으로 보낸 속도와 그때, velocity_smoother에 넣은 값
+        self.pub_speed = self.create_publisher(String, "/safety/speed", 10)
+        self.create_subscription(String, "/robot/pace", self.on_pace, 10)
         self.ask_speed = self.create_client(GetParameters, "/velocity_smoother/get_parameters")
         self.set_speed = self.create_client(SetParameters, "/velocity_smoother/set_parameters")
 
@@ -138,7 +145,10 @@ class SafetyGuard(Node):
         self.state = {"level": level, "reason": reason, "latched": latched, "value": value,
                       "resumed": resumed, "time": time.time(), "what": what}
         self.publish_state()
-        self.speed_limit(level == "CAUTION")
+        if self.pace is None:
+            self.speed_limit(level == "CAUTION")
+        else:
+            self.set_pace()
 
     def stop(self, reason, detail="", value=None, level="STOP"):
         t0 = time.time()
@@ -201,24 +211,85 @@ class SafetyGuard(Node):
         p, q = m.pose.pose.position, m.pose.pose.orientation
         self.pose = (p.x, p.y, math.atan2(2 * (q.w * q.z), 1 - 2 * q.z * q.z))
 
-        self.on_wet(skills.slippery_at(p.x, p.y, 0.45))      # 문턱을 넘기 전에 다 늦추도록 0.45 m 앞에서부터
+        self.on_wet(skills.slippery_at(p.x, p.y, 0.45 + max(0.0, self.cmd_v - pace.BASE)))      # 문턱을 넘기 전에 다 늦추도록 0.45 m 앞에서부터. 빠르면 더 일찍
 
     def on_wet(self, place):
         """젖은 바닥에 들어가면 속도와 가속을 줄이고, 나오면 되돌린다. 바퀴가 헛도는 것은 급하게 돌거나 출발할 때다.
         /speed_limit은 앞으로 가는 속도만 줄이므로, 도는 속도까지 정하는 velocity_smoother의 값을 바꾼다."""
-        if place == self.wet or not self.set_speed.service_is_ready():
-            return
-        if self.normal_speed is None:                       # 처음 한 번: 원래 값을 물어 두고, 다음 위치가 올 때 줄인다
-            self.normal_speed = {}
-            self.ask_speed.call_async(GetParameters.Request(names=SPEEDS)).add_done_callback(
-                lambda f: self.normal_speed.update(zip(SPEEDS, (list(v.double_array_value) for v in f.result().values))))
-        if not self.normal_speed:
+        if place == self.wet or not self.known_speed():
             return
         before, self.wet = self.wet, place
-        k = self.p["wet_percent"] / 100 if place else 1.0
-        self.set_speed.call_async(SetParameters.Request(parameters=[
-            Parameter(name=n, value=ParameterValue(type=ParameterType.PARAMETER_DOUBLE_ARRAY, double_array_value=[x * k for x in v])) for n, v in self.normal_speed.items()]))
+        self.smooth()
         self.event("NOTICE" if place else "RESUME", reason="SLIPPERY", what=skills.ko(place or before), resumed="" if place else "clear")
+        if self.pace is not None:
+            self.set_pace()
+
+    def known_speed(self):
+        """Nav2에 정해진 속도를 아는가. 모르면 물어 둔다. 켜질 때는 답이 사라지기도 해서, 알 때까지 1초마다 다시 묻는다"""
+        if self.normal_speed:
+            return True
+        now = time.time()
+        self.start_ask = self.start_ask or now
+        if now - self.asked_at > 1.0 and self.ask_speed.service_is_ready():
+            self.asked_at = now
+
+            def got(f):
+                v = [list(x.double_array_value) for x in f.result().values]
+                if not self.normal_speed and len(v) == len(SPEEDS) and all(len(x) == 3 for x in v):      # Nav2가 아직 켜지는 중이면 비어 있다
+                    self.normal_speed = dict(zip(SPEEDS, v))
+            self.ask_speed.call_async(GetParameters.Request(names=SPEEDS)).add_done_callback(got)
+        if now - self.start_ask > 10.0:
+            self.start_ask = now
+            self.get_logger().warning("Nav2의 속도를 알아내지 못해 상황에 맞는 속도와 젖은 바닥 감속이 켜지지 않았습니다. 다시 묻는 중입니다.")
+        return False
+
+    def smooth(self):
+        """velocity_smoother의 가장 큰 속도와 가속. 젖은 바닥에서는 모두 wet_percent로"""
+        p, k = self.fresh_pace(), self.p["wet_percent"] / 100 if self.wet else 1.0
+        new = {n: [x * k for x in v] for n, v in self.normal_speed.items()}
+        if p and not self.wet:
+            new["max_velocity"], new["min_velocity"] = [pace.FAST, 0.0, p["w"]], [new["min_velocity"][0], 0.0, -p["w"]]
+            for n in ("max_accel", "max_decel"):
+                new[n] = [new[n][0] * p["soft"], 0.0, new[n][2]]
+        now = time.time()
+        if new != self.limits or self.set_at and now - self.set_at > 1.0:      # 받았다는 답이 1초 안에 없으면 다시 보낸다
+            self.limits, self.set_at = new, now
+
+            def done(f):
+                if self.limits is new and all(x.successful for x in f.result().results):
+                    self.set_at = None
+            self.set_speed.call_async(SetParameters.Request(parameters=[
+                Parameter(name=n, value=ParameterValue(type=ParameterType.PARAMETER_DOUBLE_ARRAY, double_array_value=v)) for n, v in new.items()])).add_done_callback(done)
+
+    # ---------- 상황에 맞는 속도 (pace.py) ----------
+    def on_pace(self, m):
+        self.pace, self.pace_at = json.loads(m.data), time.time()
+        self.set_pace()
+
+    def fresh_pace(self):
+        return self.pace if self.pace and time.time() - self.pace_at < 1.5 else None
+
+    def set_pace(self):
+        """에이전트가 바라는 속도를 앞이 트인 거리, 장애물, 젖은 바닥에 맞춰 줄여 Nav2에 알린다"""
+        if not self.known_speed():
+            return
+        p, base = self.fresh_pace(), self.normal_speed["max_velocity"][0]
+        v, why = (p["v"], p["why"]) if p else (base, "보통 속도")
+        if v > (room := pace.ahead(self.front, self.p["caution_dist"])):
+            v, why = room, "앞이 가까움"
+        if self.state["level"] == "CAUTION" and v > base * self.p["slow_percent"] / 100:
+            v, why = base * self.p["slow_percent"] / 100, "미끄러짐" if self.state["reason"] == "SLIP" else "장애물 가까이"
+        if self.wet and v > base * self.p["wet_percent"] / 100:
+            v, why = base * self.p["wet_percent"] / 100, "젖은 바닥"
+        self.smooth()
+        now = time.time()
+        if self.sent is None or abs(v - self.sent) > 0.015 or now - self.sent_at > 1.0:      # 놓친 것이 있어도 1초 안에 맞춰지게 되풀이한다
+            self.sent, self.sent_at = v, now
+            self.pub_limit.publish(SpeedLimit(percentage=True, speed_limit=100.0 * v / base))
+        self.show_speed(v, why)
+
+    def show_speed(self, v, why):
+        self.pub_speed.publish(String(data=json.dumps({"v": round(v, 3), "why": why, "wet": skills.ko(self.wet) if self.wet else ""}, ensure_ascii=False)))
 
     def sensor_now(self):
         """가장 최근 센서 메시지의 시각 [초]. 시뮬레이션이 느려지면 같이 느려진다."""
@@ -247,6 +318,8 @@ class SafetyGuard(Node):
         self.front, self.front_at = d, at
         if self.p["use_proximity"]:
             self.proximity(d)
+        if self.pace is not None:
+            self.set_pace()
 
     def proximity(self, d):
         """근접 장애물. 앞으로 가라는 명령이 있을 때만 판정한다.
@@ -388,6 +461,11 @@ class SafetyGuard(Node):
 
     def publish_state(self):
         self.pub_state.publish(String(data=json.dumps(self.state, ensure_ascii=False)))
+        if self.pace is None and self.known_speed():         # 속도를 스스로 고르지 않는 로봇도 그래프에는 보인다
+            k = min(self.p["slow_percent"] if self.state["level"] == "CAUTION" else 100.0, self.p["wet_percent"] if self.wet else 100.0)
+            if self.limits:
+                self.smooth()                                # 받았다는 답이 없었으면 다시 보낸다
+            self.show_speed(self.normal_speed["max_velocity"][0] * k / 100, "젖은 바닥" if self.wet else "장애물 가까이" if k < 100 else "보통 속도")
 
     def event(self, kind, **info):
         e = {"type": kind, "time": time.time(), **info}

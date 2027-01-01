@@ -35,7 +35,7 @@ from sensor_msgs.msg import LaserScan, PointCloud2
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener
 
-from . import agent, assist, care, fall, fire, order, planner, rehearse, skills, when
+from . import agent, assist, care, fall, fire, order, pace, planner, rehearse, skills, when
 from . import fire_model as fm
 from .demo_time import datetime
 from .human_model import HEAD
@@ -80,6 +80,7 @@ class RosRobot:
         self.route, self.plan, self.job, self.own_steps = None, None, "", None
         self.in_front = self.rethink = False
         self.in_way = None                       # 데려갈 사람이 하나뿐인 길목에 서 있으면 그 자리
+        self.guiding, self.want = False, pace.choose()      # 사람을 데려가는 중인가, 지금 바라는 속도 (pace.py)
         self.asks, self.stuck, self.close = [], False, False      # 비켜 달라고 말한 시각들, 여러 번 말해도 안 비킨다, 앞의 사람에게 너무 가까워졌다
 
     def now(self):
@@ -180,10 +181,11 @@ class RosRobot:
             who = self.person_at()              # 데려갈 사람이 갈 길에 서 있을 수 있다: 돌아서 앞장선다
             things.append({"x": who[0], "y": who[1], "r": min(0.25, d - 0.25), "low": 0.0, "high": 1.7, "self": True})
         tall = fire.home()["person"]["height"]
-        plan = rehearse.trip(self.field, me[:2], to, things, person, tall, yaw=me[2], end=end)
+        top = min(pace.FAST if self.hurry() else pace.USUAL, pace.CUP if (self.node.arm or {}).get("tray") == "cup" else 9.0)
+        plan = rehearse.trip(self.field, me[:2], to, things, person, tall, yaw=me[2], end=end, top=top)
         if who and (plan is None or plan["ways"][plan["pick"]]["rate"] < 0.2):      # 사람이 하나뿐인 길에 서 있다: 비켜 달라고 하고, 비키면 간다
             other = [h for h in things if math.dist((h["x"], h["y"]), who) > 0.5]
-            free = rehearse.trip(self.field, me[:2], to, other, person, tall, yaw=me[2], end=end)
+            free = rehearse.trip(self.field, me[:2], to, other, person, tall, yaw=me[2], end=end, top=top)
             if free and free["ways"][free["pick"]]["rate"] > 0.5:
                 self.in_way = who if person else None
                 self.node.get_logger().info(f"길목에 사람이 있음: 로봇 {[round(v, 2) for v in me]}, 사람 {[round(v, 2) for v in who]}, 성공률 {plan and plan['ways'][plan['pick']]['rate']}, 물건 {[(round(h['x'], 2), round(h['y'], 2), round(h['r'], 2)) for h in things]}")
@@ -243,6 +245,29 @@ class RosRobot:
             time.sleep(0.1)
         return False
 
+    def hurry(self):
+        """불이 났거나 사람을 도우러 가는 중인가"""
+        return self.node.urgent or self.node.busy.locked() and self.job.startswith(("[화재]", "[도움]"))
+
+    def set_pace(self):
+        """지금 상황에서 바라는 속도를 정해 safety_guard로 보낸다 (0.2초마다)"""
+        me, p, d = self.pose(), self.node.person, None
+        if me is None:
+            return
+        if p and self.now() - p[2] < 2.0 and not self.node.person_left:
+            a = math.remainder(math.atan2(p[1] - me[1], p[0] - me[0]) - me[2], 2 * math.pi)
+            d = math.dist(p[:2], me[:2])
+            d = d if self.guiding or abs(a) < math.pi / 2 else None      # 등 뒤의 사람에게서 멀어질 때는 늦추지 않는다
+        pts, route = np.array([me[:2]]), self.route
+        if route is not None and len(route):    # 앞으로 0.9 m 동안 지날 자리
+            k = int(np.hypot(*(route - pts[0]).T).argmin())
+            pts = np.concatenate([pts, route[k:k + 10]])
+        clear = float(self.field.clear(pts[:, 0], pts[:, 1]).min())
+        for h in self.hazards():
+            clear = min(clear, float(np.hypot(*(pts - [h["x"], h["y"]]).T).min()) - h["r"]) if h["low"] < 1.6 else clear
+        self.want = pace.choose(self.hurry(), (d or 0.0) if self.guiding else None, d, (self.node.arm or {}).get("tray") == "cup", clear)
+        self.node.pub_pace.publish(String(data=json.dumps(self.want, ensure_ascii=False)))
+
     def too_close(self, near=0.50):
         """가는 쪽에 사람이 너무 가까이 있는가. 몸(반지름 0.22 m)과 사람(0.16 m)이 닿기 전에 멈추려고 본다.
         LiDAR의 근접 정지는 정면만 보아서, 사람 옆을 스치듯 지날 때는 걸리지 않는다"""
@@ -250,6 +275,7 @@ class RosRobot:
         if not p or not me or self.now() - p[2] > 0.6:
             return False
         a = math.remainder(math.atan2(p[1] - me[1], p[0] - me[0]) - me[2], 2 * math.pi)
+        near += 0.4 * max(0.0, self.want["v"] - pace.BASE)      # 빠를수록 일찍 멈춘다
         return math.dist(p[:2], me[:2]) < near and abs(a) < math.radians(80)
 
     def ahead(self, look):
@@ -356,6 +382,11 @@ class RosRobot:
         while self.node.heat is old and time.time() < end:
             time.sleep(0.02)
 
+    def valve(self):
+        """소화기의 전자 밸브가 무선으로 알린 상태 {"open", "left": 남은 시간 [초]}. 2초 넘게 답이 없으면 None"""
+        v = self.node.valve
+        return v[1] if v and time.time() - v[0] < 2.0 else None
+
     def spray(self, on):
         self.node.pub_spray.publish(String(data=json.dumps({"on": bool(on)})))
 
@@ -404,13 +435,15 @@ class RosRobot:
 
     def spin(self, off, timeout=6.0, tol=0.05, sec=None):
         """제자리에서 돈다. off(): 남은 각도 [rad] 또는 None. sec를 주면 그 시간만"""
-        start = self.begin()
+        start, top = self.begin(), 0.9 * self.want["w"]
+        if skills.slippery_at(*self.pose()[:2], 0.2):      # 젖은 바닥에서는 도는 것도 천천히
+            top, timeout = 0.35, 2.5 * timeout
         while not self.over(start, sec or timeout):
             s, a = self.safety(), off()
             if a is None or abs(a) < tol and sec is None or s["level"] in ("STOP", "FAULT") and s["latched"]:
                 break
             w = Twist()
-            w.angular.z = 0.0 if abs(a) < tol else math.copysign(min(0.8, 0.15 + 1.4 * abs(a)), a)
+            w.angular.z = 0.0 if abs(a) < tol else math.copysign(min(top, 0.15 + 1.6 * abs(a)), a)
             self.node.pub_vel.publish(w)
             time.sleep(0.05)
         for _ in range(1 if sec else 4):       # 한 번만 보내면 빠질 때가 있고, 그러면 계속 돈다
@@ -695,6 +728,13 @@ class RosRobot:
         return out
 
     def escort(self, x, y, yaw, timeout, watch):
+        self.guiding = True
+        try:
+            return self.lead(x, y, yaw, timeout, watch)
+        finally:
+            self.guiding = False
+
+    def lead(self, x, y, yaw, timeout, watch):
         if self.human:
             self.stuck, self.in_front, self.rethink = False, False, True
             for _ in range(5):                 # 길 옆에서 새 물건을 볼 때마다 길을 다시 고른다
@@ -824,6 +864,9 @@ class AgentNode(Node):
         self.watch, self.urgent, self.alarm_until, self.reminded = fm.Watch(), False, 0.0, set()
         self.pub_brain = self.create_publisher(String, "/robot/brain", latched)
         self.pub_spray = self.create_publisher(String, "/robot/spray", 10)
+        self.valve = None                # (받은 때, 소화기 밸브의 상태)
+        self.create_subscription(String, "/extinguisher/state", lambda m: setattr(self, "valve", (time.time(), json.loads(m.data))), 10, callback_group=self.group)
+        self.pub_pace = self.create_publisher(String, "/robot/pace", 10)
         self.pub_vel = self.create_publisher(Twist, "/cmd_vel", 10)
         self.create_subscription(PointCloud2, "/head_points", self.on_head, qos_profile_sensor_data)
         self.create_subscription(String, "/home/temperature", self.on_temps, 10, callback_group=self.group)
@@ -837,6 +880,8 @@ class AgentNode(Node):
         self.peek = False                # 낯선 것을 돌아보는 중
         self.at, self.settled = None, -1e9      # 로봇의 마지막 자리, 위치를 새로 잡은 뒤 이때까지는 보지 않는다
         self.met = None                  # 사람을 마지막으로 보거나 들은 때
+        if self.robot.human:
+            self.create_timer(0.2, self.robot.set_pace, callback_group=self.group)
         skills.bind(self.robot)
         agent.say, agent.timed = self.progress, self.llm_time
         self.get_logger().info(f"에이전트 시작 (모델 {agent.MODEL}, 기록 {agent.LOG})")
@@ -1028,7 +1073,8 @@ class AgentNode(Node):
             self.robot.tell("불이 났다고요? 바로 확인할게요.", volume=100)
             threading.Thread(target=self.fire, args=(order.quick_room(text),), daemon=True).start()
             return
-        if care.is_help(text) and not self.calling and not (self.robot.job.startswith("[도움]") and self.busy.locked()):
+        answering = self.answers is not None and self.robot.job.startswith("[화재]") and self.busy.locked()      # 대피한 사람에게 다친 데를 물었다
+        if care.is_help(text) and not answering and not self.calling and not (self.robot.job.startswith("[도움]") and self.busy.locked()):
             if self.urgent or self.robot.job.startswith("[화재]") and self.busy.locked():
                 self.robot.notice(f"[모의] 보호자 알림: 불이 난 중에 \"{text}\"라고 말씀하셨어요 (실제로 연락하지 않음)")
                 return

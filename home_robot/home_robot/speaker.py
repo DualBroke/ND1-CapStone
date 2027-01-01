@@ -86,7 +86,7 @@ class Speaker(Node):
                 if self.mute:
                     time.sleep(seconds(text) / 4)
                 else:
-                    self.p.stdin.write(f"{volume}|{text}\n".encode())
+                    self.p.stdin.write(f"{volume}|{speech.sound(text)}\n".encode())
                     self.p.stdin.flush()
                     self.p.stdout.readline()
             except OSError as e:

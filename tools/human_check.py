@@ -2,7 +2,7 @@
 
   bash tools/run_human.sh                  # 전부 (여러 벌 동시)
   python3 tools/human_check.py f1 h1       # 켜 둔 시뮬레이션에서 고른 것만
-f1 컵 가져다주기 · h1 매달린 등을 비켜 안내 · h2 튀어나온 선반 · w1 깨우고 일정, 약까지 · b1 가스레인지 불 · b2 콘센트 불, 이동 중 경보
+f1 컵 가져다주기 · h1 매달린 등을 비켜 안내 · h2 튀어나온 선반 · w1 깨우고 일정, 약까지 · b1 가스레인지 불 · b2 콘센트 불, 이동 중 경보 · b3 소화기 밸브 고장
 p1 길을 막은 사람 · c1 요리하는 열은 불이 아님 · z1 "이제 잘게": 충전소에서 기다리다 깨우러 감 · k1 미끄러운 화장실에 들어갔다 나오기 · k2 화장실 문 앞까지 안내 · m1 약과 물을 한 번에, 두 번째 약은 되묻기 · m2 넘어졌다는 말에 하던 일을 멈추고 도우러 감 · m3 바쁠 때 부탁은 나중에 · m4 약 시간이 되면 먼저 찾아옴(CAPSTONE_CLOCK=07:58로 켠다) · d1 말없이 쓰러지고 대답이 없음: 119(모의) · d2 등 뒤에서 쓰러짐: 돌아보고, 괜찮다고 하면 그만둠 · d3 이동 중에 쓰러진 사람을 봄 · d4 침대에 누운 사람은 쓰러진 것이 아님, 안부 확인 · q1 이유와 온도, 이동 중에 시각 묻기 · t1 여러 곳을 오가며 예행연습의 예상과 실제 비교
 s1 이동 중 "멈춰"와 비상정지 · s2 갑자기 나타난 상자 · s3 되묻기와 거절
 """
@@ -360,40 +360,60 @@ def d4():
     return {"D4 침대에 누운 사람: 안부만 확인하고 나옴": "깨우지 않고" in rep, "D4 집을 도는 동안 잘못 알아챈 일 없음": end.startswith("로봇> 완료") and not alarm}
 
 
-def burn(site, speed, robot, who, text=None):
+def burn(site, speed, robot, who, text=None, broken=False):
     setup(robot, who)
     pub_fire.publish(lib.String(data="clear"))
+    if broken:
+        time.sleep(0.5)
+        pub_fire.publish(lib.String(data="valve off"))
     time.sleep(25)                                  # 온도 센서가 평소 값을 배울 시간
     pub_fire.publish(lib.String(data=f"start {site} {speed}"))
-    t0, most, seen = n.get_clock().now().nanoseconds, [0.0], {}
+    t0, most, seen, fast = n.get_clock().now().nanoseconds, [0.0], {}, [0.0]
     on_word("저를 따라오세요", lambda: person("follow"))
     on_word("여기 계세요", lambda: person("wait"))
+    on_word("다치거나", lambda: n.say("응 괜찮아"))
     if text:
         threading.Timer(36.0, lambda: n.say(text)).start()
 
     def watch():
         most[0] = max(most[0], F.get("q", 0))
         t = (n.get_clock().now().nanoseconds - t0) * 1e-9
-        for k, ok in (("경보", any("화재 경보" in w for w in words())), ("대피", any("여기 계세요" in w for w in words())), ("뿌림", F.get("spray")), ("꺼짐", "뿌림" in seen and not F.get("on"))):
+        for k, ok in (("경보", any("화재 경보" in w for w in words())), ("대피", any("여기 계세요" in w for w in words())), ("뿌림", F.get("spray")), ("꺼짐", "뿌림" in seen and not F.get("on")), ("설명", any("다치거나" in w for w in words()))):
             if ok:
                 seen.setdefault(k, round(t, 1))
+        if "설명" in seen:
+            seen.setdefault("설명할 때 사람과의 거리", round(n.dist_to((P["x"], P["y"])), 2))
+        if "경보" in seen:
+            fast[0] = max(fast[0], n.truth()[3])
         if n.truth()[1] < -0.4 and "대피" not in seen:
             seen.setdefault("문을 나설 때 사람과의 거리", round(n.dist_to((P["x"], P["y"])), 1))
     rep = do(None, 400, watch)
     while "[화재]" not in str(B.get("task")) or rep.startswith("로봇> 미완료") and "하던 일을 멈췄어요" in rep or "도착을 확인" in rep:      # 경보와 거의 동시에 하던 일이 끝나기도 한다
         rep = do(None, 400, watch)
-    print(f"    불이 난 뒤 [초]: {seen}, 가장 큰 세기 {most[0]:.0f} kW, 남은 소화제 {F.get('agent')}초, 다시 붙음 {F.get('relit')}, 사람 ({P['x']:.1f}, {P['y']:.1f})")
+    print(f"    불이 난 뒤 [초]: {seen}, 가장 큰 세기 {most[0]:.0f} kW, 남은 소화제 {F.get('agent')}초, 다시 붙음 {F.get('relit')}, 사람 ({P['x']:.1f}, {P['y']:.1f}), 가장 빠를 때 {fast[0]:.2f} m/s, 119 {[r for r in n.all_reports() if '[모의] 119' in r]}")
     return rep, seen
+
+
+def told(seen):
+    """소화기를 갖다 놓고 사람 곁에서 설명했는가, 상황이 바뀔 때마다 119에 알렸는가(모의)"""
+    return seen.get("설명할 때 사람과의 거리", 9) < 1.6 and sum("[모의] 119" in r for r in n.all_reports()) >= 3
 
 
 def b1():
     rep, seen = burn("stove", "medium", (-1.0, 1.0, 3.14), (-2.2, 1.0))
-    return {"B1 가스레인지 불: 대피시키고 끔": rep.startswith("로봇> 완료") and not F["on"] and P["y"] < -0.2 and "꺼짐" in seen and seen.get("문을 나설 때 사람과의 거리", 9) < 2.0}
+    return {"B1 가스레인지 불: 대피시키고 끔": rep.startswith("로봇> 완료") and not F["on"] and P["y"] < -0.2 and "꺼짐" in seen and seen.get("문을 나설 때 사람과의 거리", 9) < 2.0, "B1 사람 곁에서 상황 설명, 119 이어서 알림(모의)": told(seen)}
 
 
 def b2():
     rep, seen = burn("outlet", "medium", (3.2, 1.0, 0.0), COOK, "침실로 가 줘")
-    return {"B2 일하던 중 콘센트 불: 멈추고 대응": rep.startswith("로봇> 완료") and not F["on"] and "꺼짐" in seen and seen.get("문을 나설 때 사람과의 거리", 9) < 2.0}
+    return {"B2 일하던 중 콘센트 불: 멈추고 대응": rep.startswith("로봇> 완료") and not F["on"] and "꺼짐" in seen and seen.get("문을 나설 때 사람과의 거리", 9) < 2.0, "B2 사람 곁에서 상황 설명, 119 이어서 알림(모의)": told(seen)}
+
+
+def b3():
+    """소화기 밸브가 답하지 않는다: 가지러 가지 않고, 사람 곁에서 못 껐다고 설명한다"""
+    rep, seen = burn("outlet", "slow", (-3.0, 1.0, 3.14), (-4.2, 1.2), broken=True)
+    pub_fire.publish(lib.String(data="clear"))
+    return {"B3 소화기 고장: 불에 다가가지 않고 대피, 설명": "답하지 않아요" in rep and "뿌림" not in seen and P["y"] < -0.2 and told(seen)}
 
 
 def c1():
@@ -404,6 +424,7 @@ def c1():
     calm = not any("화재" in w for w in words())
     on_word("저를 따라오세요", lambda: person("follow"))
     on_word("여기 계세요", lambda: person("wait"))
+    on_word("다치거나", lambda: n.say("응 괜찮아"))
     rep = do("주방에 불났어")
     pub_fire.publish(lib.String(data="clear"))
     return {"C1 요리하는 열: 스스로는 경보 없음": calm, "C1 불났다는 말에 가서 보고 아니라고 함": "요리하는 열" in rep and not F.get("spray")}

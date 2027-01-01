@@ -2,11 +2,13 @@
 
 시키기  /sim/fire :  ros2 topic pub --once /sim/fire std_msgs/msg/String "data: start stove"
   start stove|outlet [slow|medium|fast] 불 내기 · cook [kW] 요리하는 열(불 아님) · clear 처음으로
+  valve off|on 소화기 밸브 고장 내기·고치기 · empty 소화기 비우기
 로봇이 받는 값
   /home/temperature {방: 도}          방마다 천장에 단 온도 센서, 1초에 한 번
+  /extinguisher/state {"open", "left": 남은 소화제 [초]}  로봇용 소화기의 전자 밸브가 무선으로 알리는 상태, 1초에 5번. 고장 나면 오지 않는다
   /head/thermal     {"hot": 도, "bearing": 로봇이 보는 쪽에서 왼쪽으로 몇 rad}     머리의 열화상 센서. 벽에 가리면 hot은 기온이다
 로봇이 보내는 값
-  /robot/spray      {"on": true}       소화제를 뿌리는 중. 거리와 방향이 맞아야 불이 줄어든다
+  /robot/spray      {"on": true}       소화기 밸브를 여는 무선 신호. 받침에서 들려 있어야 열리고, 거리와 방향이 맞아야 불이 줄어든다
 정답(로봇은 쓰지 않는다)  /sim/fire_state {"on", "q", "site", "x", "y", "agent", "burned", ...}
 """
 import json
@@ -21,6 +23,7 @@ from nav_msgs.msg import Odometry
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
 from . import fire_model as fm
@@ -44,7 +47,11 @@ class FireSim(Node):
         self.pub_temp = self.create_publisher(String, "/home/temperature", 10)
         self.pub_heat = self.create_publisher(String, "/head/thermal", 10)
         self.pub_state = self.create_publisher(String, "/sim/fire_state", 10)
+        self.pub_valve = self.create_publisher(String, "/extinguisher/state", 10)
         self.robot, self.spray, self.sprayed, self.last, self.n = None, False, 0.0, None, 0
+        self.valve, self.lifted = True, False      # 밸브가 멀쩡한가, 로봇이 소화기를 들고 있는가(들려야 잠금이 풀린다)
+        self.create_subscription(String, "/arm/state", lambda m: setattr(self, "lifted", json.loads(m.data).get("tray") == "extinguisher"),
+                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.todo, self.shown = None, None
         self.smoke = [i / SMOKES for i in range(SMOKES)]
         self.create_subscription(Odometry, "/ground_truth", self.on_robot, 10)
@@ -68,6 +75,11 @@ class FireSim(Node):
             self.fire.cook(float(a[0]) if a else 3.0)
         elif c == "clear":
             self.fire.clear()
+            self.valve = True
+        elif c == "valve":
+            self.valve = a[:1] != ["off"]
+        elif c == "empty":
+            self.fire.agent = 0.0
 
     # ---------- 화면 ----------
     def build(self, done=None):
@@ -121,7 +133,7 @@ class FireSim(Node):
 
     # ---------- 계산 ----------
     def spraying(self):
-        return self.spray and time.time() - self.sprayed < 1.0 and self.fire.agent > 0
+        return self.spray and time.time() - self.sprayed < 1.0 and self.fire.agent > 0 and self.valve and self.lifted
 
     def view(self):
         """로봇에서 불까지 (거리, 보는 쪽과의 각도, 벽에 가리지 않는가)"""
@@ -144,6 +156,8 @@ class FireSim(Node):
         if self.shown is not None:
             self.draw(dt)
         f = self.fire
+        if self.n % 2 == 0 and self.valve:
+            self.pub_valve.publish(String(data=json.dumps({"open": self.spraying(), "left": round(max(0.0, f.agent), 1)})))
         if self.n % 2 == 0:
             hot, bearing = fm.T0, 0.0
             if v and v[2] and v[0] < SEE and abs(v[1]) < VIEW:

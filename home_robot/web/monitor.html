@@ -7,9 +7,9 @@
 <link rel="icon" href="data:,">
 <style>
 :root { color-scheme: light; --page:#f9f9f9; --surface:#fff; --ink:#191919; --ink2:#666; --grid:#e7e7e7; --axis:#c2c2c2; --wall:#8a8a8a;
-  --s1:#257de0; --s2:#f47230; --s3:#00b894; --good:#0aac23; --warning:#fbb315; --critical:#dc3c3d; --ring:rgba(11,11,11,.10); }
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --good:#0aac23; --warning:#fbb315; --critical:#dc3c3d; --wet:#257de0; --ring:rgba(11,11,11,.10); }
 @media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030;
-  --axis:#474747; --wall:#7a7a7a; --s1:#338ced; --s2:#e76624; --s3:#00a888; --ring:rgba(255,255,255,.10); } }
+  --axis:#474747; --wall:#7a7a7a; --s1:#338ced; --s2:#e76624; --s3:#00a888; --wet:#338ced; --ring:rgba(255,255,255,.10); } }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 16px 20px 32px; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
@@ -32,11 +32,15 @@ main { display: grid; grid-template-columns: minmax(300px, 5fr) 8fr; gap: 12px; 
 .keys b { font-variant-numeric: tabular-nums; }
 .key { display: inline-block; width: 14px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 5px; }
 .key.round { width: 10px; height: 10px; border: 0; border-radius: 50%; }
+.key.dash { border-top-style: dashed; width: 18px; }
+.key.wet { width: 16px; height: 11px; border: 1px solid var(--wet); background: repeating-linear-gradient(135deg, var(--wet) 0 1.5px, transparent 1.5px 5px); }
+.now { font-size: 13px; margin-top: 4px; min-height: 1.45em; }
 .key.ring { width: 10px; height: 10px; border: 2px solid; border-radius: 50%; }
 canvas { display: block; width: 100%; }
 #map { margin: 0 auto; }
 .plot { height: 140px; margin-top: 4px; cursor: crosshair; }
 .plot.band { height: 64px; }
+.plot.tall { height: 200px; }
 .keys .mark { margin-right: 4px; }
 #tip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 6px 10px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.15); z-index: 2; }
 #log { list-style: none; margin: 6px 0 0; padding: 0; height: 190px; overflow-y: auto; font-size: 13px; }
@@ -63,7 +67,7 @@ th { color: var(--ink2); font-weight: 500; }
 <div id="wait" role="status">연결하는 중...</div>
 <div id="tiles">
   <div class="card"><div class="label">안전 상태</div><div class="value" id="level">–</div><div class="sub" id="reason">&nbsp;</div></div>
-  <div class="card"><div class="label">실제 속도</div><div class="value" id="speed">–</div><div class="sub">최근 0.5초 평균</div></div>
+  <div class="card"><div class="label">실제 속도</div><div class="value" id="speed">–</div><div class="sub" id="topnow">최근 0.5초 평균</div></div>
   <div class="card"><div class="label">걸은 거리</div><div class="value" id="walked">–</div><div class="sub">그래프를 켠 뒤부터</div></div>
   <div class="card"><div class="label">시뮬레이션 빠르기</div><div class="value" id="rtf">–</div><div class="sub" id="rtfsub">1.0배 = 실제 시간과 같음</div></div>
 </div>
@@ -75,6 +79,7 @@ th { color: var(--ink2); font-weight: 500; }
         <span><i class="key round" style="background:var(--s1)"></i>로봇(실제)</span>
         <span><i class="key ring" style="border-color:var(--s2)"></i>로봇이 생각하는 자리</span>
         <span><i class="key round" style="background:var(--s3)"></i>사람</span>
+        <span id="wetkey" hidden><i class="key wet"></i>젖은 바닥</span>
       </div>
       <canvas id="map" role="img" aria-label="집 지도 위의 로봇과 사람. 좌표는 아래 표에 있습니다."></canvas>
     </div>
@@ -98,7 +103,8 @@ const clock = t => new Date(t * 1000).toTimeString().slice(0, 8);
 const RANGES = [[30, "30초"], [120, "2분"], [600, "10분"], [3600, "1시간"]];
 const LEVEL = { NORMAL: ["정상", "●", "--good"], CAUTION: ["주의: 속도 줄임", "▲", "--warning"], STOP: ["정지", "■", "--critical"], FAULT: ["고장 정지", "✖", "--critical"], RESUME: ["풀림", "●", "--good"] };
 const CHARTS = [
-  { title: "속도", unit: "m/s", sub: "명령대로 가는지, 헛돌지 않는지", low: 0, high: 0.3, lines: [["cmd", "명령", "--s1"], ["odom", "로봇이 잰 값", "--s2"], ["real", "실제", "--s3"]] },
+  { title: "속도", unit: "m/s", sub: "점선까지 낼 수 있음. 젖은 바닥, 좁은 길, 사람 곁에서 점선이 내려감", low: 0, high: 0.6, tall: true, wet: true,
+    lines: [["top", "낼 수 있는 속도", "--ink"], ["cmd", "명령", "--s1"], ["odom", "로봇이 잰 값", "--s2"], ["real", "실제", "--s3"]] },
   { title: "안전 상태", sub: "", band: true, lines: [["level", "상태"], ["why", "이유"]] },
   { title: "앞 장애물까지 거리", unit: "m", sub: "앞 ±30도. 2 m가 넘거나 트여 있으면 맨 위", low: 0, high: 2, cap: 2, lines: [["front", "거리", "--s1"]],
     refs: d => [[d.near, "감속 " + d.near.toFixed(1), -1], [d.stop, "정지 " + d.stop.toFixed(1), 1]] },
@@ -114,7 +120,8 @@ let rows = [], events = [], info = null, id = "", next = 0, col = {}, range = 30
 
 const last = k => rows.length ? rows[rows.length - 1][col[k]] : null;
 const end = () => frozen ?? Date.now() / 1000 + drift;     // 자료의 시계(WSL)로 지금
-const show = (k, v) => k === "level" ? (LEVEL[v] || ["안전 노드 없음"])[0] : k === "why" ? v || "–" : k === "hitlim" && v == null ? "판정 안 함" : v == null ? "–" : k === "front" && v < 0 ? "트임" : v.toFixed(2);
+const STEP = { hitlim: 1, top: 1 }, TEXT = { why: 1, topwhy: 1, wet: 1 };      // 계단처럼 바뀌는 값, 글자로 된 값
+const show = (k, v) => k === "level" ? (LEVEL[v] || ["안전 노드 없음"])[0] : TEXT[k] ? v || "–" : k === "hitlim" && v == null ? "판정 안 함" : v == null ? "–" : k === "front" && v < 0 ? "트임" : v.toFixed(2);
 function find(t) {                            // t에 가장 가까운 줄
   let a = 0, b = rows.length - 1;
   while (a < b) { const m = (a + b) >> 1; rows[m][0] < t ? a = m + 1 : b = m; }
@@ -140,10 +147,11 @@ for (const c of CHARTS) {
   head.append(el("h2", c.unit ? `${c.title} (${c.unit})` : c.title), el("span", c.sub, "sub"), keys); c.keys = keys;
   c.now = c.band ? [] : c.lines.map(([, name, color]) => {
     const s = el("span"), i = el("i", undefined, "key"), b = el("b", "–");
+    if (STEP[c.lines.find(l => l[1] === name)[0]] && c.wet) i.classList.add("dash");
     if (c.lines.length > 1) { i.style.borderColor = `var(${color})`; s.append(i, name + " "); } else s.append("지금 ");
     s.append(b); keys.append(s); return b;
   });
-  c.canvas = el("canvas", undefined, c.band ? "plot band" : "plot"); c.canvas.tabIndex = 0; c.canvas.setAttribute("role", "img");
+  c.canvas = el("canvas", undefined, c.band ? "plot band" : c.tall ? "plot tall" : "plot"); c.canvas.tabIndex = 0; c.canvas.setAttribute("role", "img");
   c.canvas.setAttribute("aria-label", `${c.title} 그래프. 좌우 화살표로 값을 읽습니다. 값은 아래 표에도 있습니다.`);
   c.canvas.onpointermove = e => { hover = { c, x: e.offsetX, px: e.clientX, py: e.clientY }; draw(); };
   c.canvas.onpointerleave = c.canvas.onblur = () => { hover = null; draw(); };
@@ -154,7 +162,9 @@ for (const c of CHARTS) {
     const x = Math.min(w - R, Math.max(L, (hover && hover.c === c ? hover.x : w - R) + d * 6));
     hover = { c, x, px: box.left + x, py: box.top + 30 }; draw();
   };
+  if (c.wet) { const s = el("span"); s.append(el("i", undefined, "key wet"), "젖은 바닥"); keys.append(s); }
   card.append(head, c.canvas); $("charts").append(card);
+  if (c.wet) card.append(c.note = el("div", "", "now"));
 }
 for (const [s, name] of RANGES) {
   const b = el("button", name); b.setAttribute("aria-pressed", s === range);
@@ -237,6 +247,7 @@ function chart(c, hoverRow) {
   if (!c.cap) for (let i = from; i < to; i++) for (const [k] of c.lines) { const v = rows[i][col[k]]; if (v != null) { if (v < lo - 0.03) lo = v; hi = Math.max(hi, v); } }
   const [marks, step] = ticks(lo, hi); hi = Math.max(hi, Math.ceil(hi / step - 1e-9) * step); lo = Math.min(lo, Math.floor(lo / step + 1e-9) * step);
   const X = t => L + (t - t0) / range * (w - L - R), Y = v => T + (hi - v) / (hi - lo) * (h - T - B), ink = css("--ink2");
+  if (c.wet) puddles(g, h, w, X, from, to);
   g.lineWidth = 1; g.fillStyle = ink; g.textAlign = "right"; g.textBaseline = "middle";
   for (const v of ticks(lo, hi)[0]) {
     g.strokeStyle = css(Math.abs(v) < 1e-9 ? "--axis" : "--grid"); g.beginPath(); g.moveTo(L, Math.round(Y(v)) + .5); g.lineTo(w - R, Math.round(Y(v)) + .5); g.stroke();
@@ -257,25 +268,47 @@ function chart(c, hoverRow) {
   g.lineWidth = 2; g.lineJoin = g.lineCap = "round";
   const val = (k, v) => c.cap && (v < 0 || v > c.cap) ? c.cap : v;
   for (const [k, , color] of c.lines) {
-    g.strokeStyle = css(color); g.beginPath(); let prev = null;
+    g.strokeStyle = css(color); g.setLineDash(k === "top" ? [5, 4] : []); g.lineWidth = k === "top" ? 1.75 : 2; g.beginPath(); let prev = null;
     for (let i = from; i < to; i++) {
       const v = rows[i][col[k]], t = rows[i][0];
       if (v == null) { prev = null; continue; }
-      if (k === "hitlim" && prev != null && t - prev < 1) g.lineTo(X(t), Y(val(k, rows[i - 1][col[k]])));     // 기준은 계단처럼 바뀐다
+      if (STEP[k] && prev != null && t - prev < 1) g.lineTo(X(t), Y(val(k, rows[i - 1][col[k]])));     // 기준은 계단처럼 바뀐다
       prev != null && t - prev < 1 ? g.lineTo(X(t), Y(val(k, v))) : g.moveTo(X(t), Y(val(k, v)));
       prev = t;
     }
-    g.stroke();
+    g.stroke(); g.setLineDash([]);
   }
   g.restore();
   if (c.refNow.length) c.refText();
   const at = hoverRow || (rows.length ? find(t1) : null);
   c.lines.forEach(([k], i) => c.now[i].textContent = at ? show(k, at[col[k]]) : "–");
+  if (c.note) c.note.textContent = at && at[col.top] != null ? `${hoverRow ? "그때" : "지금"} 낼 수 있는 속도 ${at[col.top].toFixed(2)} m/s: ${at[col.topwhy]}` : "";
   if (hoverRow && hoverRow[0] >= t0) {
     g.strokeStyle = ink; g.lineWidth = 1; g.beginPath(); g.moveTo(X(hoverRow[0]), T); g.lineTo(X(hoverRow[0]), h - B); g.stroke();
     for (const [k, , color] of c.lines) if (hoverRow[col[k]] != null) {
       g.beginPath(); g.arc(X(hoverRow[0]), Y(val(k, hoverRow[col[k]])), 4, 0, 7); g.fillStyle = css(color); g.strokeStyle = css("--surface"); g.lineWidth = 2; g.stroke(); g.fill();
     }
+  }
+}
+
+function wetAreas(from, to) {                  // 젖은 바닥에 있던 동안 [[시작, 끝, 이름], ...]
+  const out = [];
+  for (let i = from; i < to; i++) {
+    const t = rows[i][0], v = rows[i][col.wet], p = out[out.length - 1]; if (!v) continue;
+    p && p[2] === v && t - p[1] < 1 ? p[1] = t : out.push([t, t, v]);
+  }
+  return out;
+}
+function hatch(g, x, y, w, h) {               // 빗금 (색을 구별하기 어려워도 알아보게)
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.fillStyle = g.strokeStyle = css("--wet"); g.globalAlpha = .12; g.fillRect(x, y, w, h);
+  g.globalAlpha = .35; g.lineWidth = 1; g.beginPath(); for (let a = x - h - (x - h) % 9; a < x + w; a += 9) { g.moveTo(a, y + h); g.lineTo(a + h, y); } g.stroke(); g.restore();
+}
+function puddles(g, h, w, X, from, to) {
+  for (const [a, b, name] of wetAreas(from, to)) {
+    const x = Math.max(L, X(a)), y = Math.min(w - R, X(b)); if (y <= L || x >= w - R) continue;
+    hatch(g, x, T, Math.max(2, y - x), h - T - B);
+    const s = `젖은 바닥 (${name})`; g.textAlign = "center"; g.textBaseline = "alphabetic";
+    if (y - x > g.measureText(s).width + 8) { g.lineWidth = 3; g.strokeStyle = css("--surface"); g.strokeText(s, (x + y) / 2, T + 13); g.fillStyle = css("--ink"); g.fillText(s, (x + y) / 2, T + 13); }
   }
 }
 
@@ -297,6 +330,8 @@ function map(row) {
     plan.colors = colors;
   }
   g.imageSmoothingEnabled = false; g.drawImage(plan.img, 0, 0, w, H * k);
+  for (const [x0, x1, y0, y1] of plan.wet || []) hatch(g, SX(y1), SY(x1), (y1 - y0) * k, (x1 - x0) * k);
+  $("wetkey").hidden = !(plan.wet || []).length;
   g.fillStyle = css("--ink2"); g.textAlign = "center";
   for (const p of plan.places) g.fillText(p.name, SX(p.y), SY(p.x) + 4);
   if (!row) return;
@@ -332,6 +367,7 @@ function tip(row) {
     const v = row[col[k]];
     if (k !== "why" || v) line(show(k, v) + (typeof v === "number" && v >= 0 ? " " + hover.c.unit : ""), name, color);
   }
+  if (hover.c.wet && row[col.topwhy]) line(row[col.topwhy], "속도를 정한 까닭");
   for (const [, name] of hover.c.refNow) line(name, hover.c.unit);
   for (const e of events) if (e.kind === "safety" && Math.abs(e.t - row[0]) < range / 100) line((LEVEL[e.level] || LEVEL.CAUTION)[1] + " " + e.text, "안전");
   place(hover);
@@ -352,6 +388,7 @@ function tiles() {
   const why = [...events].reverse().find(e => e.kind === "safety");
   $("reason").textContent = info.level.level && info.level.level !== "NORMAL" && why ? why.text : "\u00a0";
   const v = last("real"); $("speed").textContent = v == null ? "–" : (Math.abs(v) < 0.005 ? 0 : v).toFixed(2) + " m/s";
+  $("topnow").textContent = last("top") == null ? "최근 0.5초 평균" : `${last("top").toFixed(2)}까지 · ${last("topwhy")}`;
   $("walked").textContent = info.walked.toFixed(1) + " m";
   $("rtf").textContent = info.rtf == null ? "–" : info.rtf.toFixed(2) + "배";
   $("rtfsub").textContent = info.rtf != null && info.rtf < 0.9 ? "▲ 느림: 이때 잰 값은 믿기 어려움" : "1.0배 = 실제 시간과 같음";
@@ -369,6 +406,7 @@ function table() {
   if (!$("table").open || !rows.length) return;
   const cs = CHARTS.filter(c => !c.card.hidden).flatMap(c => c.lines.map(([k, name]) => [k, `${c.lines.length > 1 ? c.title + " " + name : c.title.split(":")[0]}${c.unit ? ` (${c.unit})` : ""}`]));
   if (last("limit") != null) cs.push(["limit", "미끄러짐 기준 (rad/s)"]);
+  cs.splice(1, 0, ["topwhy", "그 속도인 까닭"]);
   cs.push(["x", "로봇 x"], ["y", "로봇 y"], ["ex", "추정 x"], ["ey", "추정 y"], ["px", "사람 x"], ["py", "사람 y"]);
   const line = (tag, cells) => { const tr = el("tr"); tr.append(...cells.map(v => el(tag, v))); return tr; };
   $("table").querySelector("thead").replaceChildren(line("th", ["시각", ...cs.map(c => c[1])]));

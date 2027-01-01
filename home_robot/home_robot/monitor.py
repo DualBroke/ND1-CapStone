@@ -39,7 +39,7 @@ SPAN = 0.5                      # 속도를 구하는 구간 [s] (시뮬레이�
 STALE = 1.5                     # 이만큼 새 값이 없으면 빈칸으로 둔다 [s]
 OPEN = -1                       # 앞 거리: LiDAR가 볼 수 있는 거리 안에 아무것도 없음
 COLS = {                        # 화면과 CSV가 같이 쓰는 이름 -> CSV 제목
-    "t": "시각", "cmd": "명령 속도 [m/s]", "odom": "로봇이 잰 속도 [m/s]", "real": "실제 속도 [m/s]",
+    "t": "시각", "top": "낼 수 있는 속도 [m/s]", "topwhy": "그 속도인 까닭", "wet": "젖은 바닥", "cmd": "명령 속도 [m/s]", "odom": "로봇이 잰 속도 [m/s]", "real": "실제 속도 [m/s]",
     "front": "앞 장애물 거리 [m] (-1 = 트임)", "loc": "위치 추정 오차 [m]", "person": "사람과의 거리 [m]",
     "slip": "각속도 차이 [rad/s]", "limit": "미끄러짐 기준 [rad/s]",
     "hit": "충격 가속도 [m/s²]", "hitlim": "충격 기준 [m/s²] (빈칸 = 판정 안 함)",
@@ -108,7 +108,7 @@ class Monitor(Node):
         self.events, self.pending = deque(maxlen=500), []
         self.real, self.odom = Track(), Track()
         self.cmd, self.front, self.slip, self.person, self.est = (None,) * 5
-        self.hits, self.hit, self.llm = [], None, None
+        self.hits, self.hit, self.llm, self.top = [], None, None, None
         self.level, self.rate = {"level": None, "reason": ""}, deque()
         cfg = yaml.safe_load(open(config_dir() / "safety.yaml", encoding="utf-8"))["safety_guard"]["ros__parameters"]
         self.front_deg, self.near, self.stop = cfg["front_deg"], cfg["caution_dist"], cfg["stop_dist"]
@@ -120,6 +120,7 @@ class Monitor(Node):
         self.create_subscription(PoseWithCovarianceStamped, "/amcl_pose", self.on_est, latched)
         self.create_subscription(Float64MultiArray, "/safety/slip", self.on_slip, 10)
         self.create_subscription(Float64MultiArray, "/safety/impact", self.on_impact, 10)
+        self.create_subscription(String, "/safety/speed", lambda m: setattr(self, "top", (time.time(), json.loads(m.data))), 10)
         self.create_subscription(String, "/robot/llm", self.on_llm, 10)
         self.create_subscription(String, "/sim/person_state", self.on_person, 10)
         self.create_subscription(String, "/safety/state", lambda m: setattr(self, "level", json.loads(m.data)), latched)
@@ -208,8 +209,10 @@ class Monitor(Node):
         cmd, front, slip, person = recent(self.cmd, 0.5), recent(self.front), recent(self.slip), recent(self.person)
         real = self.real.h[-1][1:] if self.real.fresh() else None
         est = self.est if real else None
+        top = recent(self.top, 2.5)
+        top = top[1] if top and real else {}
         row = {
-            "t": now, "cmd": cmd[1] if cmd else 0.0 if real else None,        # 명령이 끊기면 로봇은 선다
+            "t": now, "top": top.get("v"), "topwhy": top.get("why", ""), "wet": top.get("wet", ""), "cmd": cmd[1] if cmd else 0.0 if real else None,        # 명령이 끊기면 로봇은 선다
             "odom": self.odom.speed(), "real": self.real.speed(), "front": front and front[1], "loc": est and est[2],
             "person": math.dist(person[1:], real[:2]) if person and real else None,
             "slip": slip and slip[1], "limit": slip and slip[2],
@@ -249,10 +252,12 @@ def house():
     path = map_yaml()
     info = yaml.safe_load(open(path, encoding="utf-8"))
     img = read_pgm(path.parent / info["image"])
-    places = load_places()["places"]
+    d = load_places()
+    places = d["places"]
     return {"w": img.shape[1], "h": img.shape[0], "res": info["resolution"], "ox": info["origin"][0], "oy": info["origin"][1],
             "cells": base64.b64encode(img.tobytes()).decode(),
-            "places": [{"name": p["ko"][0], "x": p["x"], "y": p["y"]} for p in places.values()]}
+            "places": [{"name": p["ko"][0], "x": p["x"], "y": p["y"]} for p in places.values()],
+            "wet": [list(v) for v in (d.get("slippery") or {}).values()]}
 
 
 def handler(node):
