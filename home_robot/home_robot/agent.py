@@ -29,6 +29,10 @@ def latched(text):
 say = print                            # 진행 상황을 알리는 함수 (ROS 노드가 바꿔 끼운다)
 
 
+def timed(kind, text, sec, r):
+    """LLM이 답할 때마다 부른다: 무엇을 물었는지, 걸린 시간, 답(토큰 수). ROS 노드가 그래프로 보내는 함수로 바꿔 끼운다."""
+
+
 def log(stage, **row):
     row = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), **INFO, "stage": stage, **row}
     with open(LOG, "a", encoding="utf-8") as f:
@@ -49,7 +53,9 @@ def call(tools, name, args, stage="skill", **more):
 def run_agent(messages, tools, limit=15):
     failed = []
     for step in range(limit):
+        t0 = time.time()
         r = ollama.chat(MODEL, messages, tools=tools, think=False, options=OPT)
+        timed("다시 계획", "실패한 뒤 다음 행동 고르기", time.time() - t0, r)
         messages.append(r.message)
         if not r.message.tool_calls:   # 도구가 필요 없으면 끝
             return r.message.content

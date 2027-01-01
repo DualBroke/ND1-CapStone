@@ -80,6 +80,7 @@ class SafetyGuard(Node):
         self.pub_cmd = self.create_publisher(Twist, "/cmd_vel", 10)
         self.pub_limit = self.create_publisher(SpeedLimit, "/speed_limit", 10)
         self.pub_slip = self.create_publisher(Float64MultiArray, "/safety/slip", 10)
+        self.pub_impact = self.create_publisher(Float64MultiArray, "/safety/impact", 10)
         self.cancel = {a: self.create_client(CancelGoal, a + "/_action/cancel_goal")
                        for a in NAV_ACTIONS}
         self.create_subscription(String, "/robot/command", self.on_command, 10)
@@ -102,6 +103,7 @@ class SafetyGuard(Node):
         self.cmd_hist, self.last_drop = [], 0.0
         self.wheel, self.last_change = (0.0, 0.0), 0.0        # 마지막 좌우 바퀴 명령, 그것이 바뀐 시각
         self.acc = []                       # 최근 수평 가속도 (ax, ay) 충격 판정용
+        self.peak, self.peak_at = None, 0.0 # 그래프로 보낼 가장 큰 가속도와 마지막으로 보낸 시각
         self.stuck_since = None
         self.limit_on = False
 
@@ -253,8 +255,20 @@ class SafetyGuard(Node):
         # 명령이 조금씩 바뀌는 중에도 평소 27까지 튄다(명령이 일정하면 7). 그래서 그동안은 기준을 올린다.
         changing = now - self.last_change < self.p["impact_change_look"]
         limit = self.p["impact_accel_change"] if changing else self.p["impact_accel"]
-        if self.p["use_impact"] and a > limit and not own and not self.busy_latched():
+        if not self.p["use_impact"]:
+            return
+        judged = not own and not self.busy_latched()
+        if judged and a > limit:
             self.stop("IMPACT", "충돌 의심", round(a, 2))
+        self.show_impact(now, a, limit if judged else math.nan)
+
+    def show_impact(self, now, a, limit):
+        """그래프용: 0.05초마다 그사이 가장 컸던 가속도와 그때의 기준을 보낸다. 판정하지 않던 때의 기준은 nan이다."""
+        new = (a > limit, a, limit)
+        self.peak = max(self.peak or new, new)                       # 기준을 넘은 값이 먼저다
+        if not 0 <= now - self.peak_at < 0.05:
+            self.pub_impact.publish(Float64MultiArray(data=[float(v) for v in self.peak[1:]]))
+            self.peak, self.peak_at = None, now
 
     def on_odom(self, m):
         self.seen("odom", m.header)

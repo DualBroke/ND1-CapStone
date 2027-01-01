@@ -763,6 +763,7 @@ class AgentNode(Node):
         self.tf_listener = TransformListener(self.tf, self)
         self.pub_report = self.create_publisher(String, "/robot/report", 10)
         self.pub_say = self.create_publisher(String, "/robot/say", 10)
+        self.pub_llm = self.create_publisher(String, "/robot/llm", 10)
         self.create_timer(1.0, self.check_alarm, callback_group=self.group)
         self.create_timer(20.0, self.check_reminders, callback_group=self.group)
         self.create_subscription(String, "/robot/command", self.on_command, 10, callback_group=self.group)
@@ -790,7 +791,7 @@ class AgentNode(Node):
                                  qos_profile_sensor_data, callback_group=self.group)
         self.robot = RosRobot(self)
         skills.bind(self.robot)
-        agent.say = self.progress
+        agent.say, agent.timed = self.progress, self.llm_time
         self.get_logger().info(f"에이전트 시작 (모델 {agent.MODEL}, 기록 {agent.LOG})")
 
     def on_pose(self, msg):
@@ -879,6 +880,11 @@ class AgentNode(Node):
 
     def progress(self, text):
         self.report(text)
+
+    def llm_time(self, kind, text, sec, r):
+        """LLM 응답 하나: 그래프(monitor)가 받는다"""
+        self.pub_llm.publish(String(data=json.dumps({"kind": kind, "text": text, "sec": round(sec, 2), "read": r.prompt_eval_count or 0,
+                                                     "wrote": r.eval_count or 0}, ensure_ascii=False)))
 
     def on_command(self, msg):
         text = msg.data.strip()

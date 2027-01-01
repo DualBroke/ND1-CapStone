@@ -42,8 +42,10 @@ COLS = {                        # 화면과 CSV가 같이 쓰는 이름 -> CSV �
     "t": "시각", "cmd": "명령 속도 [m/s]", "odom": "로봇이 잰 속도 [m/s]", "real": "실제 속도 [m/s]",
     "front": "앞 장애물 거리 [m] (-1 = 트임)", "loc": "위치 추정 오차 [m]", "person": "사람과의 거리 [m]",
     "slip": "각속도 차이 [rad/s]", "limit": "미끄러짐 기준 [rad/s]",
+    "hit": "충격 가속도 [m/s²]", "hitlim": "충격 기준 [m/s²] (빈칸 = 판정 안 함)",
     "x": "실제 x [m]", "y": "실제 y [m]", "yaw": "실제 방향 [rad]", "ex": "추정 x [m]", "ey": "추정 y [m]",
-    "px": "사람 x [m]", "py": "사람 y [m]", "level": "안전 상태"}
+    "px": "사람 x [m]", "py": "사람 y [m]", "level": "안전 상태", "why": "안전 상태의 이유",
+    "llm": "LLM 응답 시간 [s]", "tok": "LLM 토큰 수"}
 
 
 def stamp(m):
@@ -101,6 +103,7 @@ class Monitor(Node):
         self.events, self.pending = deque(maxlen=500), []
         self.real, self.odom = Track(), Track()
         self.cmd, self.front, self.slip, self.person, self.est = (None,) * 5
+        self.hits, self.hit, self.llm = [], None, None
         self.level, self.rate = {"level": None, "reason": ""}, deque()
         cfg = yaml.safe_load(open(config_dir() / "safety.yaml", encoding="utf-8"))["safety_guard"]["ros__parameters"]
         self.front_deg, self.near, self.stop = cfg["front_deg"], cfg["caution_dist"], cfg["stop_dist"]
@@ -111,6 +114,8 @@ class Monitor(Node):
         self.create_subscription(LaserScan, "/scan", self.on_scan, qos_profile_sensor_data)
         self.create_subscription(PoseWithCovarianceStamped, "/amcl_pose", self.on_est, latched)
         self.create_subscription(Float64MultiArray, "/safety/slip", self.on_slip, 10)
+        self.create_subscription(Float64MultiArray, "/safety/impact", self.on_impact, 10)
+        self.create_subscription(String, "/robot/llm", self.on_llm, 10)
         self.create_subscription(String, "/sim/person_state", self.on_person, 10)
         self.create_subscription(String, "/safety/state", lambda m: setattr(self, "level", json.loads(m.data)), latched)
         self.create_subscription(String, "/safety/event", self.on_event, 20)
@@ -147,6 +152,18 @@ class Monitor(Node):
         w_odom, _, w_kf, bound = m.data[:4]
         self.slip = (time.time(), abs(w_odom - w_kf), bound)
 
+    def on_impact(self, m):
+        """충격은 한순간이라 줄 사이의 값을 모두 모았다가 가장 큰 것을 남긴다 (기준을 넘은 값이 먼저)"""
+        a, limit = m.data[:2]
+        with self.lock:
+            self.hits.append((a > limit, a, None if math.isnan(limit) else limit))
+
+    def on_llm(self, m):
+        d = json.loads(m.data)
+        with self.lock:
+            self.events.append({"t": time.time(), "level": "", **d, "kind": "llm", "what": d["kind"]})
+            self.llm = (d["sec"], d["read"] + d["wrote"])
+
     def on_person(self, m):
         d = json.loads(m.data)
         self.person = (time.time(), d["x"], d["y"]) if d.get("ready") else None
@@ -177,6 +194,12 @@ class Monitor(Node):
     def add_row(self, now):
         def recent(v, limit=STALE):
             return v if v and now - v[0] < limit else None
+        with self.lock:
+            hits, self.hits = self.hits, []
+            llm, self.llm = self.llm or (None, None), None
+        if hits:
+            self.hit = (now, *max(hits, key=lambda h: h[:2])[1:])
+        hit = recent(self.hit)
         cmd, front, slip, person = recent(self.cmd, 0.5), recent(self.front), recent(self.slip), recent(self.person)
         real = self.real.h[-1][1:] if self.real.fresh() else None
         est = self.est if real else None
@@ -186,11 +209,12 @@ class Monitor(Node):
             "person": math.dist(person[1:], real[:2]) if person and real else None,
             "slip": slip and slip[1], "limit": slip and slip[2],
             "x": real and real[0], "y": real and real[1], "yaw": real and real[2], "ex": est and est[0], "ey": est and est[1],
-            "px": person and person[1], "py": person and person[2], "level": self.level["level"]}
+            "px": person and person[1], "py": person and person[2], "level": self.level["level"],
+            "why": REASON.get(self.level["reason"], (self.level["reason"],))[0], "hit": hit and hit[1], "hitlim": hit and hit[2], "llm": llm[0], "tok": llm[1]}
         with self.lock:
             self.first += len(self.rows) == self.rows.maxlen
             done, self.pending = self.pending, []
-            self.rows.append(([round(v, 3) if isinstance(v, float) else v for v in row.values()], " / ".join(done)))
+            self.rows.append(([round(row[k], 3) if isinstance(row[k], float) else row[k] for k in COLS], " / ".join(done)))
 
     # ---------- 내보내기 ----------
     def data(self, since, sid):

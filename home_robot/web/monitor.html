@@ -34,7 +34,10 @@ main { display: grid; grid-template-columns: minmax(300px, 5fr) 8fr; gap: 12px; 
 .key.round { width: 10px; height: 10px; border: 0; border-radius: 50%; }
 .key.ring { width: 10px; height: 10px; border: 2px solid; border-radius: 50%; }
 canvas { display: block; width: 100%; }
+#map { margin: 0 auto; }
 .plot { height: 140px; margin-top: 4px; cursor: crosshair; }
+.plot.band { height: 64px; }
+.keys .mark { margin-right: 4px; }
 #tip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 6px 10px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.15); z-index: 2; }
 #log { list-style: none; margin: 6px 0 0; padding: 0; height: 190px; overflow-y: auto; font-size: 13px; }
 #log li { padding: 3px 0; border-top: 1px solid var(--grid); overflow-wrap: anywhere; }
@@ -75,11 +78,16 @@ th { color: var(--ink2); font-weight: 500; }
       </div>
       <canvas id="map" role="img" aria-label="집 지도 위의 로봇과 사람. 좌표는 아래 표에 있습니다."></canvas>
     </div>
+    <div class="card" id="llmcard">
+      <div class="head"><h2>LLM 응답 시간 (초)</h2><span class="sub">최근 20번, 오른쪽이 가장 최근</span></div>
+      <div class="keys" id="llmkeys" style="margin:4px 0 0"></div>
+      <canvas id="llm" class="plot" tabindex="0" role="img" aria-label="LLM이 답하는 데 걸린 시간의 막대그래프. 좌우 화살표로 값을 읽습니다. 값은 아래 표에도 있습니다."></canvas>
+    </div>
     <div class="card"><h2>명령과 보고</h2><ul id="log" tabindex="0" aria-label="명령과 보고"></ul></div>
   </div>
   <div id="charts"></div>
 </main>
-<details class="card" id="table"><summary>표로 보기 (1초 간격, 최근 30개)</summary><div class="scroll"><table><thead></thead><tbody></tbody></table></div></details>
+<details class="card" id="table"><summary>표로 보기 (1초 간격, 최근 30개)</summary><div class="scroll"><table><thead></thead><tbody></tbody></table></div><div class="scroll"><table id="llmtable"><thead></thead><tbody></tbody></table></div></details>
 <div id="tip" hidden></div>
 <script>
 "use strict";
@@ -91,8 +99,11 @@ const RANGES = [[30, "30초"], [120, "2분"], [600, "10분"], [3600, "1시간"]]
 const LEVEL = { NORMAL: ["정상", "●", "--good"], CAUTION: ["주의: 속도 줄임", "▲", "--warning"], STOP: ["정지", "■", "--critical"], FAULT: ["고장 정지", "✖", "--critical"], RESUME: ["풀림", "●", "--good"] };
 const CHARTS = [
   { title: "속도", unit: "m/s", sub: "명령대로 가는지, 헛돌지 않는지", low: 0, high: 0.3, lines: [["cmd", "명령", "--s1"], ["odom", "로봇이 잰 값", "--s2"], ["real", "실제", "--s3"]] },
+  { title: "안전 상태", sub: "", band: true, lines: [["level", "상태"], ["why", "이유"]] },
   { title: "앞 장애물까지 거리", unit: "m", sub: "앞 ±30도. 2 m가 넘거나 트여 있으면 맨 위", low: 0, high: 2, cap: 2, lines: [["front", "거리", "--s1"]],
     refs: d => [[d.near, "감속 " + d.near.toFixed(1), -1], [d.stop, "정지 " + d.stop.toFixed(1), 1]] },
+  { title: "충격 가속도", unit: "m/s²", sub: "기준을 넘으면 충돌로 보고 정지. 스스로 속도를 줄일 때는 판정하지 않아 기준선이 끊김", low: 0, high: 40, optional: true,
+    lines: [["hitlim", "기준", "--ink2"], ["hit", "가속도", "--s1"]] },
   { title: "위치 추정 오차", unit: "m", sub: "생각하는 자리와 실제 자리의 거리. 움직일 때 새로 잼", low: 0, high: 0.3, lines: [["loc", "오차", "--s1"]] },
   { title: "사람과의 거리", unit: "m", sub: "로봇 가운데에서 사람까지", low: 0, high: 3, lines: [["person", "거리", "--s1"]], optional: true },
   { title: "미끄러짐: 바퀴와 자이로의 회전 차이", unit: "rad/s", sub: "기준을 잇달아 넘으면 감속, 정지", low: 0, high: 0.4, lines: [["slip", "차이", "--s1"]], optional: true,
@@ -103,7 +114,7 @@ let rows = [], events = [], info = null, id = "", next = 0, col = {}, range = 30
 
 const last = k => rows.length ? rows[rows.length - 1][col[k]] : null;
 const end = () => frozen ?? Date.now() / 1000 + drift;     // 자료의 시계(WSL)로 지금
-const show = (k, v) => v == null ? "–" : k === "front" && v < 0 ? "트임" : v.toFixed(2);
+const show = (k, v) => k === "level" ? (LEVEL[v] || ["안전 노드 없음"])[0] : k === "why" ? v || "–" : k === "hitlim" && v == null ? "판정 안 함" : v == null ? "–" : k === "front" && v < 0 ? "트임" : v.toFixed(2);
 function find(t) {                            // t에 가장 가까운 줄
   let a = 0, b = rows.length - 1;
   while (a < b) { const m = (a + b) >> 1; rows[m][0] < t ? a = m + 1 : b = m; }
@@ -126,13 +137,13 @@ function ticks(lo, hi) {
 
 for (const c of CHARTS) {
   const card = c.card = el("section", undefined, "card"), head = el("div", undefined, "head"), keys = el("div", undefined, "keys");
-  head.append(el("h2", `${c.title} (${c.unit})`), el("span", c.sub, "sub"), keys);
-  c.now = c.lines.map(([, name, color]) => {
+  head.append(el("h2", c.unit ? `${c.title} (${c.unit})` : c.title), el("span", c.sub, "sub"), keys); c.keys = keys;
+  c.now = c.band ? [] : c.lines.map(([, name, color]) => {
     const s = el("span"), i = el("i", undefined, "key"), b = el("b", "–");
     if (c.lines.length > 1) { i.style.borderColor = `var(${color})`; s.append(i, name + " "); } else s.append("지금 ");
     s.append(b); keys.append(s); return b;
   });
-  c.canvas = el("canvas", undefined, "plot"); c.canvas.tabIndex = 0; c.canvas.setAttribute("role", "img");
+  c.canvas = el("canvas", undefined, c.band ? "plot band" : "plot"); c.canvas.tabIndex = 0; c.canvas.setAttribute("role", "img");
   c.canvas.setAttribute("aria-label", `${c.title} 그래프. 좌우 화살표로 값을 읽습니다. 값은 아래 표에도 있습니다.`);
   c.canvas.onpointermove = e => { hover = { c, x: e.offsetX, px: e.clientX, py: e.clientY }; draw(); };
   c.canvas.onpointerleave = c.canvas.onblur = () => { hover = null; draw(); };
@@ -152,7 +163,72 @@ for (const [s, name] of RANGES) {
 }
 $("pause").onclick = () => { frozen = frozen == null ? end() : null; $("pause").setAttribute("aria-pressed", frozen != null); $("pause").textContent = frozen == null ? "화면 멈추기" : "이어서 보기"; draw(); };
 
+function times(g, w, h, t0, t1, X) {          // 아래쪽 시각
+  g.fillStyle = css("--ink2"); g.textAlign = "center"; g.textBaseline = "alphabetic";
+  const gap = [5, 10, 30, 60, 120, 300, 600, 900].find(s => range / s <= Math.max(2, (w - L - R) / 90));
+  for (let t = Math.ceil(t0 / gap) * gap; t <= t1; t += gap) if (X(t) > L + 24 && X(t) < w - R - 24) g.fillText(clock(t), X(t), h - 5);
+}
+function band(c, hoverRow) {                  // 안전 상태: 같은 상태가 이어진 동안을 한 칸으로
+  const [g, w, h] = fit(c.canvas), t1 = end(), t0 = t1 - range, X = t => L + (t - t0) / range * (w - L - R), parts = [], sum = {};
+  for (let i = Math.max(0, start(t0) - 1); i < rows.length && rows[i][0] <= t1; i++) {
+    const t = rows[i][0], v = rows[i][col.level], p = parts[parts.length - 1];
+    if (p && t - p.b < 1) { p.b = t; if (p.v === v) continue; }
+    parts.push({ v, a: t, b: t });
+  }
+  for (const p of parts) {
+    if (!LEVEL[p.v]) continue;
+    const [name, icon, color] = LEVEL[p.v], a = Math.max(L, X(p.a)), b = Math.min(w - R, X(p.b)), y = 8, tall = h - y - B - 4;
+    sum[p.v] = (sum[p.v] || 0) + Math.max(0, p.b - Math.max(p.a, t0));
+    g.fillStyle = css(color); g.globalAlpha = p.v === "NORMAL" ? .22 : .85;     // 정상은 옅게, 살펴볼 곳은 진하게
+    g.fillRect(a, y, Math.max(2, b - a - 1), tall); g.globalAlpha = 1;
+    const label = name.split(":")[0];
+    if (b - a > g.measureText(icon + " " + label).width + 12) {
+      g.fillStyle = p.v === "NORMAL" ? css("--ink") : p.v === "CAUTION" ? "#191919" : "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(icon + " " + label, (a + b) / 2, y + tall / 2);
+    }
+  }
+  times(g, w, h, t0, t1, X);
+  c.keys.replaceChildren(...["NORMAL", "CAUTION", "STOP", "FAULT"].filter(k => k !== "FAULT" || sum[k]).map(k => {
+    const s = el("span"), i = el("span", LEVEL[k][1], "mark"); i.style.color = `var(${LEVEL[k][2]})`;
+    s.append(i, LEVEL[k][0].split(":")[0] + " ", el("b", Math.round(sum[k] || 0) + "초")); return s;
+  }));
+  c.refNow = [];
+  if (hoverRow && hoverRow[0] >= t0) { g.strokeStyle = css("--ink"); g.lineWidth = 1; g.beginPath(); g.moveTo(X(hoverRow[0]), 4); g.lineTo(X(hoverRow[0]), h - B); g.stroke(); }
+}
+
+const SLOTS = 20; let bar = null;             // LLM 막대: 마우스나 화살표가 가리키는 것 { i, px, py }
+const calls = () => events.filter(e => e.kind === "llm" && e.t <= end()).slice(-SLOTS);
+$("llm").onpointermove = e => { const w = $("llm").clientWidth; bar = { i: Math.floor((e.offsetX - L) / (w - L - R) * SLOTS), px: e.clientX, py: e.clientY }; draw(); };
+$("llm").onpointerleave = $("llm").onblur = () => { bar = null; draw(); };
+$("llm").onkeydown = e => {
+  const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key], n = calls().length; if (!d || !n) return;
+  e.preventDefault();
+  const box = $("llm").getBoundingClientRect(), i = Math.min(SLOTS - 1, Math.max(SLOTS - n, bar ? bar.i + d : SLOTS - 1));
+  bar = { i, px: box.left + L + (i + .5) * (box.width - L - R) / SLOTS, py: box.top + 30 }; draw();
+};
+function llm() {
+  const list = calls(), [g, w, h] = fit($("llm")), ink = css("--ink2");
+  if (!list.length) { $("llmkeys").replaceChildren(); g.fillStyle = ink; g.textAlign = "center"; g.fillText("아직 LLM을 쓴 명령이 없습니다", w / 2, h / 2); return; }
+  const secs = list.map(e => e.sec), sorted = [...secs].sort((a, b) => a - b), n = sorted.length, mid = n % 2 ? sorted[n >> 1] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
+  const now = list[n - 1], key = (name, v) => { const s = el("span", name + " "); s.append(el("b", v)); return s; };
+  $("llmkeys").replaceChildren(key("마지막", now.sec.toFixed(1) + "초"), key(`가운데 값(${n}번)`, mid.toFixed(1) + "초"), key("마지막 토큰", `읽음 ${now.read.toLocaleString()} · 씀 ${now.wrote.toLocaleString()}`));
+  const step = ticks(0, Math.max(2, ...secs))[1], hi = Math.ceil(Math.max(2, ...secs) / step - 1e-9) * step, Y = v => T + (hi - v) / hi * (h - T - B), slot = (w - L - R) / SLOTS;
+  g.textAlign = "right"; g.textBaseline = "middle"; g.lineWidth = 1;
+  for (const v of ticks(0, hi)[0]) { g.strokeStyle = css(v ? "--grid" : "--axis"); g.beginPath(); g.moveTo(L, Math.round(Y(v)) + .5); g.lineTo(w - R, Math.round(Y(v)) + .5); g.stroke(); g.fillStyle = ink; g.fillText(v.toFixed(1), L - 6, Y(v)); }
+  g.textAlign = "center"; g.textBaseline = "alphabetic";
+  list.forEach((e, k) => {
+    const i = SLOTS - n + k, wide = Math.min(20, slot - 4), x = L + (i + .5) * slot - wide / 2, y = Y(e.sec);
+    g.fillStyle = css("--s1"); g.globalAlpha = bar && bar.i !== i ? .5 : 1; g.beginPath(); g.roundRect(x, y, wide, Y(0) - y, [4, 4, 0, 0]); g.fill(); g.globalAlpha = 1;
+    if (k === n - 1) { g.fillStyle = css("--ink"); g.fillText(e.sec.toFixed(1), x + wide / 2, y - 4); }
+  });
+  g.fillStyle = ink; g.textAlign = "right"; g.fillText(clock(now.t), w - R, h - 5);
+  if (n > 3) { g.textAlign = n === SLOTS ? "left" : "center"; const x = L + (SLOTS - n + .5) * slot; if (x < w - R - 90) g.fillText(clock(list[0].t), n === SLOTS ? L : x, h - 5); }
+  const e = bar && list[bar.i - (SLOTS - n)]; if (!e) return;
+  const t = $("tip"); t.hidden = false;
+  t.replaceChildren(el("div", `${clock(e.t)} ${e.what}`, "sub"), el("div", `"${e.text}"`), el("b", e.sec.toFixed(2) + "초"), el("div", `토큰: 읽음 ${e.read.toLocaleString()}, 씀 ${e.wrote.toLocaleString()}`, "sub")); place(bar);
+}
+
 function chart(c, hoverRow) {
+  if (c.band) return band(c, hoverRow);
   const has = c.lines.some(([k]) => rows.some(r => r[col[k]] != null));
   c.card.hidden = c.optional && !has;
   if (c.card.hidden) return;
@@ -166,9 +242,7 @@ function chart(c, hoverRow) {
     g.strokeStyle = css(Math.abs(v) < 1e-9 ? "--axis" : "--grid"); g.beginPath(); g.moveTo(L, Math.round(Y(v)) + .5); g.lineTo(w - R, Math.round(Y(v)) + .5); g.stroke();
     g.fillText(v.toFixed(step < 0.1 ? 2 : 1), L - 6, Y(v));
   }
-  g.textAlign = "center"; g.textBaseline = "alphabetic";
-  const gap = [5, 10, 30, 60, 120, 300, 600, 900].find(s => range / s <= Math.max(2, (w - L - R) / 90));
-  for (let t = Math.ceil(t0 / gap) * gap; t <= t1; t += gap) if (X(t) > L + 24 && X(t) < w - R - 24) g.fillText(clock(t), X(t), h - 5);
+  times(g, w, h, t0, t1, X);
   for (const e of events) if (e.kind === "safety" && e.t > t0 && e.t < t1) {      // 안전 사건은 모든 그래프의 같은 자리에
     const [, icon, color] = LEVEL[e.level] || LEVEL.CAUTION;
     g.strokeStyle = css("--axis"); g.beginPath(); g.moveTo(X(e.t), T); g.lineTo(X(e.t), h - B); g.stroke();
@@ -187,6 +261,7 @@ function chart(c, hoverRow) {
     for (let i = from; i < to; i++) {
       const v = rows[i][col[k]], t = rows[i][0];
       if (v == null) { prev = null; continue; }
+      if (k === "hitlim" && prev != null && t - prev < 1) g.lineTo(X(t), Y(val(k, rows[i - 1][col[k]])));     // 기준은 계단처럼 바뀐다
       prev != null && t - prev < 1 ? g.lineTo(X(t), Y(val(k, v))) : g.moveTo(X(t), Y(val(k, v)));
       prev = t;
     }
@@ -207,7 +282,8 @@ function chart(c, hoverRow) {
 function map(row) {
   if (!plan) return;
   const c = $("map"), W = plan.h * plan.res, H = plan.w * plan.res;
-  c.style.height = c.clientWidth * H / W + "px";
+  const tall = Math.min(c.parentElement.clientWidth - 28, Math.max(360, innerHeight - 500) * W / H);     // 아래의 LLM 그래프까지 한 화면에 보이게
+  c.style.width = tall + "px"; c.style.height = tall * H / W + "px";
   const [g, w] = fit(c), k = w / W, SX = y => (plan.oy + W - y) * k, SY = x => (plan.ox + H - x) * k;
   const colors = css("--wall") + css("--page") + css("--surface");
   if (plan.colors !== colors) {               // 벽 그림은 색이 바뀔 때만 다시 만든다. 지도의 한 줄(y)이 화면의 한 칸(가로)이 되게 돌린다
@@ -242,16 +318,23 @@ function map(row) {
   if (v("ex") != null) { g.beginPath(); g.arc(SX(v("ey")), SY(v("ex")), 10, 0, 7); g.strokeStyle = css("--s2"); g.lineWidth = 2; g.stroke(); }
 }
 
+function place(p) {                           // 설명 상자를 마우스 옆에
+  const t = $("tip"), b = t.getBoundingClientRect();
+  t.style.left = (p.px + 14 + b.width > innerWidth ? p.px - 14 - b.width : p.px + 14) + "px";
+  t.style.top = Math.min(p.py + 14, innerHeight - b.height - 4) + "px";
+}
+
 function tip(row) {
   const t = $("tip"); t.hidden = !row; if (!row) return;
   t.replaceChildren(el("div", clock(row[0]), "sub"));
   const line = (value, name, color) => { const d = el("div"); if (color) { const i = el("i", undefined, "key"); i.style.borderColor = `var(${color})`; d.append(i); } d.append(el("b", value), " ", el("span", name, "sub")); t.append(d); };
-  for (const [k, name, color] of hover.c.lines) line(show(k, row[col[k]]) + (row[col[k]] >= 0 && row[col[k]] != null ? " " + hover.c.unit : ""), name, color);
+  for (const [k, name, color] of hover.c.lines) {
+    const v = row[col[k]];
+    if (k !== "why" || v) line(show(k, v) + (typeof v === "number" && v >= 0 ? " " + hover.c.unit : ""), name, color);
+  }
   for (const [, name] of hover.c.refNow) line(name, hover.c.unit);
   for (const e of events) if (e.kind === "safety" && Math.abs(e.t - row[0]) < range / 100) line((LEVEL[e.level] || LEVEL.CAUTION)[1] + " " + e.text, "안전");
-  const b = t.getBoundingClientRect();
-  t.style.left = (hover.px + 14 + b.width > innerWidth ? hover.px - 14 - b.width : hover.px + 14) + "px";
-  t.style.top = Math.min(hover.py + 14, innerHeight - b.height - 4) + "px";
+  place(hover);
 }
 
 function draw() {
@@ -260,7 +343,7 @@ function draw() {
   let row = hover && rows.length && hover.x >= L && hover.x <= w - R ? find(end() - range + (hover.x - L) / (w - L - R) * range) : null;
   if (row && row[0] < end() - range - 1) row = null;
   for (const c of CHARTS) chart(c, row);
-  map(row || (rows.length ? find(end()) : null)); tip(row);
+  map(row || (rows.length ? find(end()) : null)); tip(row); llm();
 }
 
 function tiles() {
@@ -278,19 +361,23 @@ function tiles() {
 }
 let logged = "";
 function log() {
-  const list = events.filter(e => e.kind !== "safety").slice(-100), key = list.length + ":" + (list.length ? list[list.length - 1].t : 0);
+  const list = events.filter(e => e.kind === "command" || e.kind === "report").slice(-100), key = list.length + ":" + (list.length ? list[list.length - 1].t : 0);
   if (key === logged) return; logged = key;
   $("log").replaceChildren(...list.reverse().map(e => { const li = el("li"); li.append(el("time", clock(e.t)), e.kind === "command" ? el("b", "명령: " + e.text) : e.text); return li; }));
 }
 function table() {
   if (!$("table").open || !rows.length) return;
-  const cs = CHARTS.filter(c => !c.card.hidden).flatMap(c => c.lines.map(([k, name]) => [k, `${c.lines.length > 1 ? c.title + " " + name : c.title.split(":")[0]} (${c.unit})`]));
+  const cs = CHARTS.filter(c => !c.card.hidden).flatMap(c => c.lines.map(([k, name]) => [k, `${c.lines.length > 1 ? c.title + " " + name : c.title.split(":")[0]}${c.unit ? ` (${c.unit})` : ""}`]));
   if (last("limit") != null) cs.push(["limit", "미끄러짐 기준 (rad/s)"]);
   cs.push(["x", "로봇 x"], ["y", "로봇 y"], ["ex", "추정 x"], ["ey", "추정 y"], ["px", "사람 x"], ["py", "사람 y"]);
   const line = (tag, cells) => { const tr = el("tr"); tr.append(...cells.map(v => el(tag, v))); return tr; };
   $("table").querySelector("thead").replaceChildren(line("th", ["시각", ...cs.map(c => c[1])]));
   const e = end(), out = []; for (let i = 0; i < 30 && e - i > rows[0][0]; i++) { const r = find(e - i); out.push(line("td", [clock(r[0]), ...cs.map(([k]) => show(k, r[col[k]]))])); }
   $("table").querySelector("tbody").replaceChildren(...out);
+  const list = calls().reverse();
+  $("llmtable").hidden = !list.length;
+  $("llmtable").querySelector("thead").replaceChildren(line("th", ["시각", "LLM에게 물은 것", "응답 시간 (초)", "읽은 토큰", "쓴 토큰"]));
+  $("llmtable").querySelector("tbody").replaceChildren(...list.map(e => line("td", [clock(e.t), `${e.what}: ${e.text}`, e.sec.toFixed(2), e.read, e.wrote])));
 }
 $("table").ontoggle = table;
 

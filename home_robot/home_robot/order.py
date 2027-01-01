@@ -12,6 +12,7 @@ import ollama
 from pydantic import BaseModel
 
 from . import fetch, skills, when
+from . import agent
 from .agent import INFO, MODEL, OPT, log
 from .demo_time import datetime
 
@@ -145,6 +146,7 @@ def understand(text):
     r = ollama.chat(MODEL, [{"role": "system", "content": PROMPT},
                             {"role": "user", "content": text}],
                     think=False, options=OPT, format=Order.model_json_schema())
+    agent.timed("명령 이해", text, time.time() - t0, r)
     steps = Order.model_validate_json(r.message.content).steps
     order = {"schema_version": "1.0", "intent": "home",
              "steps": [], "missing": [], "question": "",
