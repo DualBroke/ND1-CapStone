@@ -1,5 +1,5 @@
 """생활 도움 기능을 ROS 없이 시험한다.  python3 tools/assist_offline.py [logic|hear|intent]
-  logic : 시각 읽기, 깨우기 상황 7가지, 다시 말 거르기 (LLM 없음, 몇 초)
+  logic : 시각 읽기, 지금 시각 묻는 말 알아듣기, 깨우기 상황 7가지, 다시 말 거르기 (LLM 없음, 몇 초)
   hear  : 잘못 들은 말 바로잡기, 소리의 문제 찾기 (마이크, LLM 없음, 몇 초)
   intent: 새 명령 문장을 LLM이 알아듣는가 (Ollama 필요)
 """
@@ -15,6 +15,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "home_robot"))
 os.environ["CAPSTONE_LOG_DIR"] = "/tmp/capstone_offline_logs"
+os.environ["ROBOT"] = "burger"      # 기본 로봇으로 시험한다. 정하지 않으면 마지막에 켠 시뮬레이션의 로봇을 따른다
 from home_robot import assist, fetch, hear, order, person, planner, skills, when      # noqa: E402
 from home_robot.demo_time import datetime                                  # noqa: E402
 from home_robot.fake_robot import FakeRobot                              # noqa: E402
@@ -44,6 +45,19 @@ def logic():
         t = when.parse(text, n)
         got = t and ((t.date() - n.date()).days, t.hour, t.minute)
         check(f"시각 {text}", got == want, got)
+
+    for text in ("지금 몇 시야?", "몇 시야", "몇 시예요?", "지금이 몇 시지?", "지금 몇 시쯤 됐어?", "몇 시나 됐어?", "몇 시인지 알려 줘", "몇 시인지 모르겠어",
+                 "시간 좀 알려 줘", "지금 시간", "시간이 어떻게 돼요?", "혹시 지금 몇 시인지 알 수 있을까요?", "시계 좀 봐 줘", "로봇아, 몇 시니?",
+                 "오늘 며칠이야?", "오늘 몇 월 며칠이지?", "오늘이 무슨 요일이야?", "지금 아침이야 저녁이야?", "낮인지 밤인지 모르겠어", "지금 시간 알려 주세요"):
+        check(f"지금 시각을 물음: {text}", when.asks_now(text))
+    for text in ("약속이 몇 시야?", "몇 시에 약 먹어야 돼?", "몇 시에 깨워 줄 거야?", "내일 무슨 요일이야?", "병원 예약 며칠이야?", "시간 되면 깨워 줘",
+                 "한 시간 뒤에 깨워 줘", "7시에 깨워 줘", "오늘 일정 알려 줘", "시간이 얼마나 걸려?", "지금 어디야?", "오전에 깨워 줘", "아침이야", "저녁 약 가져다줘",
+                 "몇 시까지 청소해?", "지금 몇 도야?", "됐어", "응", "시간", "알람 몇 시야?", "몇 시에 일정 있어?", ""):
+        check(f"지금 시각을 물은 것이 아님: {text}", not when.asks_now(text))
+    for h, m, want in [(0, 0, "새벽 12시예요."), (3, 5, "새벽 3시 5분이에요."), (7, 0, "오전 7시예요."), (12, 30, "낮 12시 30분이에요."),
+                       (15, 42, "오후 3시 42분이에요."), (19, 0, "저녁 7시예요."), (23, 59, "밤 11시 59분이에요.")]:
+        said = when.now_spoken(datetime(2027, 1, 1, h, m))
+        check(f"시각 말하기 {h:02}:{m:02}", said == "지금은 1월 1일 금요일, " + want, said)
 
     up, bed = (1.4, 2.5), None
     cases = [   # 이름, 시각 t에 사람이 서 있는 자리, 대답, 기대하는 보고의 앞부분, 말 수의 최소·최대
@@ -109,7 +123,8 @@ INTENTS = [("내일 아침 7시에 깨워 줘", "wake"), ("30분 뒤에 나 좀 
 def hearing():
     for text, want in [
             ("주방우로 가 저", ("send", "주방으로 가 줘")), ("두방 거 가지고", ("ask", "주방으로 가 줘")),
-            ("무슨 귀하고", ("again", "")), ("재게", ("send", "재개")), ("그만해", ("send", "그만해")),
+            ("지금 몇 시야?", ("send", "지금 몇 시야?")), ("몇 시쯤 됐어?", ("send", "몇 시쯤 됐어?")), ("지금 몇 씨야", ("send", "지금 몇 시야?")),
+            ("지금 어디야", ("send", "지금 어디야?")), ("무슨 귀하고", ("again", "")), ("재게", ("send", "재개")), ("그만해", ("send", "그만해")),
             ("7시 반에 깨워 줘", ("send", "7시 반에 깨워 줘")), ("침실로 약통 갖다줘", ("send", "침실로 약통 갖다줘")),
             ("거실 들렀다가 침실로 가 줘", ("send", "거실 들렀다가 침실로 가 줘"))]:
         got = hear.understand(text)

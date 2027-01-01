@@ -3,7 +3,7 @@
   bash tools/run_human.sh                  # 전부 (여러 벌 동시)
   python3 tools/human_check.py f1 h1       # 켜 둔 시뮬레이션에서 고른 것만
 f1 컵 가져다주기 · h1 매달린 등을 비켜 안내 · h2 튀어나온 선반 · w1 깨우고 일정, 약까지 · b1 가스레인지 불 · b2 콘센트 불, 이동 중 경보
-p1 길을 막은 사람 · c1 요리하는 열은 불이 아님 · q1 이유와 온도 묻기 · t1 여러 곳을 오가며 예행연습의 예상과 실제 비교
+p1 길을 막은 사람 · c1 요리하는 열은 불이 아님 · q1 이유와 온도, 이동 중에 시각 묻기 · t1 여러 곳을 오가며 예행연습의 예상과 실제 비교
 s1 이동 중 "멈춰"와 비상정지 · s2 갑자기 나타난 상자 · s3 되묻기와 거절
 """
 import json
@@ -184,8 +184,18 @@ def c1():
 
 def q1():
     setup()
-    a, b, c = do("주방으로 가 줘"), do("왜 그 길로 왔어?"), do("지금 집 온도가 몇 도야?")
-    return {"Q1 이유와 온도": a.startswith("로봇> 완료") and "머릿속으로" in b and "도" in c}
+    asked, told = [0.0], [""]
+    def ask():                                  # 가는 도중에 시각을 묻는다: 멈추지 않고 바로 대답해야 한다
+        if not asked[0] and n.dist_to(LIVING) > 1.0:
+            asked[0] = time.time()
+            n.say("지금 몇 시야?")
+        if asked[0] and not told[0]:
+            told[0] = next((w for w in words() if w.startswith("지금은 ")), "")
+            if told[0]:
+                print(f"    이동 중 시각: {time.time() - asked[0]:.2f}초 만에 \"{told[0]}\"  (PC 시계 {time.strftime('%H:%M')})")
+    a, b, c = do("주방으로 가 줘", watch=ask), do("왜 그 길로 왔어?"), do("지금 집 온도가 몇 도야?")
+    return {"Q1 이유와 온도": a.startswith("로봇> 완료") and "머릿속으로" in b and "도" in c,
+            "Q1 이동 중에 시각을 물으면 멈추지 않고 대답": a.startswith("로봇> 완료") and "시" in told[0]}
 
 
 def p1():

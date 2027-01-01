@@ -11,6 +11,7 @@ import yaml
 from .arm_items import KO
 from .paths import config_dir
 from .stopwords import is_resume, is_stop
+from .when import asks_now
 
 CHO, JUNG = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ", "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
 JONG = "-ㄱㄱㄱㄴㄴㄴㄷㄹㄱㅁㄹㄹㄹㅂㄹㅁㅂㅂㄷㄷㅇㄷㄷㄱㄷㅂㄷ"        # 받침은 소리 나는 대로 (ㅅ, ㅈ, ㅊ -> ㄷ)
@@ -18,7 +19,7 @@ SAME = {"ㅔ": "ㅐ", "ㅖ": "ㅒ", "ㅚ": "ㅙ", "ㅞ": "ㅙ"}              # �
 NEAR = ["ㄱㄲㅋ", "ㄷㄸㅌ", "ㅂㅃㅍ", "ㅈㅉㅊ", "ㅅㅆ", "ㅓㅗ", "ㅜㅡ", "ㅏㅑ", "ㅓㅕ", "ㅓㅝ", "ㅁㄴㅇ"]
 SEND, ASK, GAP = 0.2, 0.5, 0.08     # 다른 정도: 이하면 고쳐 보냄 / 이하면 확인 / 뜻이 다른 다음 후보와의 차이
 VERBS = ["깨워", "일정", "청소", "순찰", "따라와", "안내", "데려다", "가져다", "갖다", "가져와", "어디야", "주변", "충전",
-         "일어났", "받았", "됐어", "한 바퀴"]
+         "일어났", "받았", "됐어", "한 바퀴", "몇 시"]
 
 
 def sounds(text):
@@ -62,7 +63,7 @@ def commands():
     for key, w in KO.items():
         out += [(f"fetch {key}", f"{w} 가져다줘"), (f"fetch {key}", f"{w} 갖다줘"), (f"item {key}", w)]
     out += [(s, s) for s in ("집 한 바퀴 돌아 줘", "나 따라와", "됐어", "받았어", "일어났어", "주변에 뭐가 있어?", "지금 어디야?",
-                             "오늘 일정 알려 줘", "재개", "충전하러 가")]
+                             "오늘 일정 알려 줘", "재개", "충전하러 가", "지금 몇 시야?", "오늘 며칠이야?")]
     return [(k, s, sounds(s)) for k, s in out]
 
 
@@ -71,7 +72,7 @@ _known = []
 
 def understand(text):
     """음성 인식 결과 -> ("send"|"ask"|"again", 문장)"""
-    if is_stop(text) or is_resume(text):
+    if is_stop(text) or is_resume(text) or asks_now(text):
         return "send", text
     if not _known:
         _known.extend(commands())

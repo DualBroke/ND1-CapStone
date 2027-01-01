@@ -34,7 +34,7 @@ from sensor_msgs.msg import LaserScan, PointCloud2
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener
 
-from . import agent, assist, fire, order, planner, rehearse, skills
+from . import agent, assist, fire, order, planner, rehearse, skills, when
 from . import fire_model as fm
 from .demo_time import datetime
 from .human_model import HEAD
@@ -888,6 +888,14 @@ class AgentNode(Node):
             self.alarm_until, self.urgent = self.robot.now() + 1e9, True      # 사람이 불을 알렸다: 하던 일을 멈추고 바로 움직인다
             self.robot.tell("불이 났다고요? 바로 확인할게요.", volume=100)
             threading.Thread(target=self.fire, args=(order.quick_room(text),), daemon=True).start()
+            return
+        if when.asks_now(text):          # 시각은 하던 일을 멈추지 않고, 안전 정지 중에도, LLM 없이 바로 알려 준다
+            said = when.now_spoken()
+            agent.log("time", text=text, said=said)
+            if self.robot.job.startswith("[화재]") and self.busy.locked():
+                self.report("말> " + said)                           # 대피 안내가 밀리지 않게 화면에만 적는다
+            else:
+                self.robot.tell(said, ask=self.answers is not None)  # 묻던 중이면 이어서 대답을 듣는다
             return
         if self.answers is not None:     # 되묻기에 대한 답
             self.answers.put(text)
