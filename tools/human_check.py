@@ -3,7 +3,7 @@
   bash tools/run_human.sh                  # 전부 (여러 벌 동시)
   python3 tools/human_check.py f1 h1       # 켜 둔 시뮬레이션에서 고른 것만
 f1 컵 가져다주기 · h1 매달린 등을 비켜 안내 · h2 튀어나온 선반 · w1 깨우고 일정, 약까지 · b1 가스레인지 불 · b2 콘센트 불, 이동 중 경보 · b3 소화기 밸브 고장
-p1 길을 막은 사람 · c1 요리하는 열은 불이 아님 · z1 "이제 잘게": 충전소에서 기다리다 깨우러 감 · k1 미끄러운 화장실에 들어갔다 나오기 · k2 화장실 문 앞까지 안내 · m1 약과 물을 한 번에, 두 번째 약은 되묻기 · m2 넘어졌다는 말에 하던 일을 멈추고 도우러 감 · m3 바쁠 때 부탁은 나중에 · m4 약 시간이 되면 먼저 찾아옴(CAPSTONE_CLOCK=07:58로 켠다) · d1 말없이 쓰러지고 대답이 없음: 119(모의) · d2 등 뒤에서 쓰러짐: 돌아보고, 괜찮다고 하면 그만둠 · d3 이동 중에 쓰러진 사람을 봄 · d4 침대에 누운 사람은 쓰러진 것이 아님, 안부 확인 · q1 이유와 온도, 이동 중에 시각 묻기 · t1 여러 곳을 오가며 예행연습의 예상과 실제 비교
+p1 길을 막은 사람 · c1 요리하는 열은 불이 아님 · z1 "이제 잘게": 충전소에서 기다리다 깨우러 감 · k1 미끄러운 화장실에 들어갔다 나오기 · k2 화장실 문 앞까지 안내 · m1 약과 물을 한 번에, 두 번째 약은 되묻기 · m2 넘어졌다는 말에 하던 일을 멈추고 도우러 감 · m3 바쁠 때 부탁은 나중에 · m4 약 시간이 되면 먼저 찾아옴(CAPSTONE_CLOCK=07:58로 켠다) · d1 말없이 쓰러지고 대답이 없음: 119(모의) · d2 등 뒤에서 쓰러짐: 돌아보고, 괜찮다고 하면 그만둠 · d3 이동 중에 쓰러진 사람을 봄 · d4 침대에 누운 사람은 쓰러진 것이 아님, 안부 확인 · q1 이유와 온도, 이동 중에 시각 묻기 · f2 나 따라와 · f3 침실로 약통 갖다주기 · l1 주변 설명과 일정 · t1 여러 곳을 오가며 예행연습의 예상과 실제 비교
 s1 이동 중 "멈춰"와 비상정지 · s2 갑자기 나타난 상자 · s3 되묻기와 거절
 """
 import json
@@ -93,6 +93,43 @@ def f1():
     d = n.dist_to((P["x"], P["y"]))
     print(f"    사람과의 거리 {d:.2f} m")
     return {"F1 컵을 손으로 집어 가져다줌": rep.startswith("로봇> 완료") and d < 1.3 and near[0] > 0.42 and "손이 빈 것" in rep}
+
+
+def f2():
+    """거실에서 주방까지 걷는 사람을 따라간다"""
+    setup(LIVING, (-2.6, 1.2))
+    n.say("나 따라와")
+    end = time.time() + 60
+    while not any("따라갈게요" in w for w in words()) and time.time() < end:
+        time.sleep(0.05)
+    ok, gaps = time.time() < end, []
+    person("walk -1.0,0.8;-0.6,0.45;1.2,0.4;2.8,0.5;3.6,1.0")
+    goal, end = (3.6, 1.0), time.time() + 120
+    while math.dist((P["x"], P["y"]), goal) > 0.15 and time.time() < end:
+        gaps.append(n.dist_to((P["x"], P["y"])))
+        time.sleep(0.05)
+    time.sleep(8)
+    last = n.dist_to((P["x"], P["y"]))
+    rep = do("됐어", 30)
+    print(f"    걷는 동안 사람과의 거리 {min(gaps):.2f}~{max(gaps):.2f} m (닿으면 0.38 m), 사람이 선 뒤 {last:.2f} m")
+    return {"F2 따라다니기: 방을 옮겨도 놓치지 않고 닿지 않음": ok and rep.startswith("로봇> 완료") and last < 1.5 and min(gaps) > 0.42}
+
+
+def f3():
+    """부른 자리가 아니라 말한 곳으로 가져간다"""
+    setup(LIVING, (6.0, 1.6))
+    on_word("먼저 물컵을", lambda: n.say("받았어"))
+    on_word("약통이에요", lambda: n.say("고마워"))
+    rep = do("침실로 약통 갖다줘")
+    d = n.dist_to(lib.place_xy("bedroom"))
+    print(f"    침실과의 거리 {d:.2f} m")
+    return {"F3 말한 곳(침실)으로 가져다줌": rep.startswith("로봇> 완료") and d < 1.5}
+
+
+def l1():
+    setup(LIVING, (-2.5, 0.63))
+    near, plan = do("주변에 뭐가 있어?", 60), do("오늘 일정 알려 줘", 60)
+    return {"L1 주변 설명: 한 시 방향 사람": "한 시 방향 1.1미터에 사람" in near, "L1 일정": plan.startswith("로봇> 보고") and "일정" in plan}
 
 
 def guide(name, hazard, kind, r, yaw=0.0):
