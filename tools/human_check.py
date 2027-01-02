@@ -79,12 +79,8 @@ def setup(robot=LIVING, who=BEHIND):
     if P.get("mode") and n.dist_to(who) < 0.9:      # 로봇 위에 사람을 놓지 않는다: 부딪힌 것으로 알고 멈춘다
         n.reset(*robot)
     person("at %.2f %.2f" % who)
-    for _ in range(6):                          # 로봇이 낯선 것을 돌아보느라 돌고 있을 때 옮기면 방향이 틀어진 채 시작한다: 멈춰 있을 때까지 다시 놓는다
-        n.reset(*robot)
-        time.sleep(0.7)
-        x, y, a, v, w = n.truth()
-        if abs(w) < 0.03 and abs(math.remainder(a - robot[2], 2 * math.pi)) < 0.05:
-            break
+    n.reset(*robot)
+    time.sleep(0.7)
     P["mode"] = ""
 
 

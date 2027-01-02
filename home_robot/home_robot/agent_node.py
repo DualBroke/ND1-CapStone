@@ -869,6 +869,7 @@ class AgentNode(Node):
         self.pub_pace = self.create_publisher(String, "/robot/pace", 10)
         self.pub_vel = self.create_publisher(Twist, "/cmd_vel", 10)
         self.create_subscription(PointCloud2, "/head_points", self.on_head, qos_profile_sensor_data)
+        self.create_subscription(PoseWithCovarianceStamped, "/initialpose", self.on_initial, 10)      # on_head와 같은 묶음: 함께 돌지 않는다
         self.create_subscription(String, "/home/temperature", self.on_temps, 10, callback_group=self.group)
         self.create_subscription(String, "/head/thermal", lambda m: setattr(self, "heat", json.loads(m.data)), 10, callback_group=self.group)
         self.create_subscription(LaserScan, "/scan", lambda m: setattr(self, "scan", m),
@@ -894,6 +895,12 @@ class AgentNode(Node):
         got = json.loads(msg.data)
         if got["id"] == self.arm_id:
             self.arm_result = got
+
+    def on_initial(self, _):
+        """로봇의 위치를 새로 알려 주었다(RViz의 2D Pose Estimate나 시험 도구): 틀린 위치로 적어 둔 물건과 사람을 잊고 1초 쉰다.
+        제자리에서 방향만 틀어져 있었으면 옮겨 간 거리로는 알 수 없다"""
+        self.robot.over_head.cells.clear()
+        self.person, self.person_sure, self.peek, self.settled = None, False, False, self.robot.now() + 1.0
 
     def on_head(self, msg):
         """머리 센서의 점에서 LiDAR가 못 보는 물건을 찾는다. 사람(다리)이 있는 곳은 뺀다"""

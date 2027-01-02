@@ -42,26 +42,26 @@
   "rehearse": {
    "n": 300,
    "safe": 0.997,
-   "out": 0.87,
-   "both": 0.87,
-   "in_vain": 0.063,
-   "sec": 205.3
+   "out": 0.933,
+   "both": 0.933,
+   "in_vain": 0.037,
+   "sec": 185.0
   },
   "fight": {
    "n": 300,
-   "safe": 0.997,
-   "out": 0.987,
-   "both": 0.983,
-   "in_vain": 0.013,
-   "sec": 140.2
+   "safe": 1.0,
+   "out": 0.997,
+   "both": 0.997,
+   "in_vain": 0.003,
+   "sec": 120.8
   },
   "evacuate": {
    "n": 300,
    "safe": 0.997,
-   "out": 0.907,
-   "both": 0.907,
-   "in_vain": 0.093,
-   "sec": 209.1
+   "out": 0.937,
+   "both": 0.937,
+   "in_vain": 0.063,
+   "sec": 186.9
   },
   "leave": {
    "n": 300,
@@ -69,18 +69,18 @@
    "out": 0.0,
    "both": 0.0,
    "in_vain": 0.0,
-   "sec": 132.3
+   "sec": 126.1
   }
  },
  "picks": {
-  "fight": 5,
-  "evacuate": 295,
+  "fight": 2,
+  "evacuate": 298,
   "leave": 0
  },
  "head": {
   "homes": 160,
   "blind": 0.066,
-  "wise": 0.853,
+  "wise": 0.852,
   "longer": 1.036
  },
  "rehearsal": {
