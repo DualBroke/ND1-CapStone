@@ -10,6 +10,7 @@
 from . import care
 from .arm_items import KO
 from .paths import load_places
+from .phrases import COMMANDS, listed
 from .stopwords import is_resume, is_stop
 from .when import asks_now, off_to_bed
 
@@ -18,8 +19,7 @@ JONG = "-ㄱㄱㄱㄴㄴㄴㄷㄹㄱㅁㄹㄹㄹㅂㄹㅁㅂㅂㄷㄷㅇㄷㄷ�
 SAME = {"ㅔ": "ㅐ", "ㅖ": "ㅒ", "ㅚ": "ㅙ", "ㅞ": "ㅙ"}              # 구별되지 않는 모음
 NEAR = ["ㄱㄲㅋ", "ㄷㄸㅌ", "ㅂㅃㅍ", "ㅈㅉㅊ", "ㅅㅆ", "ㅓㅗ", "ㅜㅡ", "ㅏㅑ", "ㅓㅕ", "ㅓㅝ", "ㅁㄴㅇ"]
 SEND, ASK, GAP = 0.2, 0.5, 0.08     # 다른 정도: 이하면 고쳐 보냄 / 이하면 확인 / 뜻이 다른 다음 후보와의 차이
-VERBS = ["깨워", "일정", "청소", "순찰", "따라와", "안내", "데려다", "가져다", "갖다", "가져와", "어디야", "주변", "충전",
-         "일어났", "받았", "됐어", "한 바퀴", "몇 시"]
+VERBS = listed("asking") + listed("answering")      # 들어 있으면 고치지 않고 그대로 보내는 낱말
 
 
 def sounds(text):
@@ -51,20 +51,14 @@ def ro(word):
 
 
 def commands():
-    """[(뜻, 문장, 소리), ...]"""
-    places = load_places()["places"]
+    """[(뜻, 문장, 소리), ...]. 문장은 config/commands.yaml의 mic. 뜻이 같은 문장끼리는 서로 헷갈려도 된다"""
+    places = [(k, w) for k, p in load_places()["places"].items() for w in p["ko"] if len(w) > 1]
     out = []
-    for key, p in places.items():
-        for w in p["ko"]:
-            if len(w) > 1:
-                out += [(f"go {key}", f"{w}{ro(w)} 가 줘"), (f"go {key}", f"{w}{ro(w)} 가"), (f"guide {key}", f"{w}까지 안내해 줘"),
-                        (f"guide {key}", f"{w}{ro(w)} 데려다줘"), (f"clean {key}", f"{w} 청소해 줘"),
-                        (f"patrol {key}", f"{w} 순찰해 줘"), (f"place {key}", w)]
-    for key, w in KO.items():
-        out += [(f"fetch {key}", f"{w} 가져다줘"), (f"fetch {key}", f"{w} 갖다줘"), (f"item {key}", w)]
-    out += [(s, s) for s in ("집 한 바퀴 돌아 줘", "나 따라와", "됐어", "받았어", "일어났어", "주변에 뭐가 있어?", "지금 어디야?",
-                             "오늘 일정 알려 줘", "재개", "충전하러 가", "이제 잘게", "나 잘 거야", "지금 몇 시야?", "오늘 며칠이야?",
-                             "도와줘", "불이야", "약 먹었어", "나 약 먹었나?", "알람 몇 시야?", "물 좀 줘", "목말라", "화장실 가고 싶어")]
+    for c in (c for group in COMMANDS.values() for c in group):
+        for s in c.get("mic", []):
+            names = places if "{장소}" in s else KO.items() if "{물건}" in s else None
+            out += [(f"{c['input']} {k}", s.format(장소=w, 물건=w, 로=ro(w))) for k, w in names] if names else [(s, s)]
+    out += [(f"place {k}", w) for k, w in places] + [(f"item {k}", w) for k, w in KO.items()]
     return [(k, s, sounds(s)) for k, s in out]
 
 

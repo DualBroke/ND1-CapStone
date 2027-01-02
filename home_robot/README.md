@@ -32,6 +32,7 @@ safety_guard.py 는 이 길과 따로 돌면서, 위험하면 언제든 멈춥�
 | `planner.py` | 계획, 실행, 복구 |
 | `agent.py` | LLM 호출과 `run.jsonl` 기록 (강의 실습 `agent.py`에서 시작) |
 | `voice.py` | 마이크 소리에서 말을 골라 글로 바꾸기 (PC 안에서) |
+| `phrases.py` | 로봇에게 하는 말을 모은 `config/commands.yaml` 읽기. 잘못 적은 낱말은 켤 때 알림 |
 | `hear.py` | 잘못 들은 음성 명령을 아는 명령과 소리로 비교해 바로잡기 |
 
 ### 스킬 (로봇이 할 수 있는 일)
@@ -97,6 +98,7 @@ safety_guard.py 는 이 길과 따로 돌면서, 위험하면 언제든 멈춥�
 ## 설정, 데이터, 지도
 | 위치 | 내용 |
 |---|---|
+| `config/commands.yaml` | **로봇에게 하는 말**: 알아듣는 낱말, 마이크 문장, 명령 설명. Runbook 4장의 표도 이 파일로 만듦(`tools/command_table.py`) |
 | `config/places.yaml` | 장소, 순찰 경로, 금지 구역 |
 | `config/safety.yaml` | 안전 임계값과 근거. `safety_human.yaml`은 사람형에서 다른 값만 |
 | `config/house.yaml` | 사람 키, 대피할 곳, 가구, 들어가지 않을 불의 크기 |
@@ -123,6 +125,7 @@ WSL에서 `캡스톤` 폴더를 기준으로 실행합니다. 시뮬레이션을
 |---|---|---|
 | `python3 tools/offline_check.py` | 가짜 로봇 + 실제 LLM으로 이해, 계획, 복구 16가지 | 1분 안팎 |
 | `python3 tools/assist_offline.py` | 시각 읽기, 깨우기, 배달 흐름과 명령 이해 | 1분 안팎 |
+| `python3 tools/command_table.py --check` | Runbook 4장의 명령 표가 `commands.yaml`과 같은지 | 1초 |
 | `python3 tools/human_offline.py` | 화재 대응, 예행연습, 쓰러짐 감지, 손 배달, 비서 흐름 | 약 30초 |
 
 **시뮬레이션으로 점검**

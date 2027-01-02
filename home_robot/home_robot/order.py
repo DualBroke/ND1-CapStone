@@ -10,9 +10,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
-from . import agent, care, fetch, skills, when
+from . import agent, care, fetch, phrases, skills, when
 from .agent import INFO, MODEL, OPT, log
 from .demo_time import datetime
+from .paths import load_places
+from .phrases import words
 
 PROMPT_VERSION = "p2.0"     # PROMPT를 고치면 올린다 (p1.1: 순찰·청소·찾기 예시, p2.0: 깨우기·일정·안내·따라가기·가져오기)
 
@@ -76,13 +78,10 @@ KO = {"living_room": "거실", "kitchen": "주방", "bedroom": "침실", "entran
 FROM = {"living_room": "거실에서", "kitchen": "(주방|부엌)에서", "bedroom": "(침실|방)에서", "entrance": "(현관|입구)에서", "bathroom": "(화장실|욕실)에서"}
 
 
-QUICK = [("checkin", r"안부.{0,6}(확인|살|봐|보)|(잘|무사히|별일 ?없이) ?(있|계시|계신|지내)\S* ?(좀 |한번 )?(가서 )?(보|봐|확인|살)|쓰러졌는지|쓰러진 ?(사람|분)"),
-         ("why", r"길(을|로)? ?왜|왜 ?.{0,8}(길|그쪽|이쪽|그리|그렇게|돌아|골랐)|왜 .{0,14}(갔|왔)|이유(가|를|는|도)? ?(좀 ?)?(뭐|무|말|알려|설명|궁금)"),
-         ("temp", r"온도|몇 ?도(?! ?와)|덥|더운|더워|춥|추운|추워")]
-
-
-PLACE_WORDS = {"living_room": "거실|리빙룸", "kitchen": "주방|부엌|키친", "bedroom": "침실|안방|방", "entrance": "현관|입구"}
-BATH = "화장실|욕실|세면실"
+QUICK = [(k, words(k)) for k in ("checkin", "why", "temp")]      # LLM 없이 바로 아는 말 (config/commands.yaml)
+_ko = {k: "|".join(p["ko"]) for k, p in load_places(world="home")["places"].items()}      # 장소 이름은 config/places.yaml
+PLACE_WORDS = {k: _ko[k] for k in ("living_room", "kitchen", "bedroom", "entrance")}
+BATH = _ko["bathroom"]
 
 
 def quick_room(text):
@@ -133,9 +132,7 @@ def bedtime(text):
     return order
 
 
-ROUND = r"청소|닦|쓸|치워|치우|먼지|순찰|둘러|돌아|돌고|돌자|바퀴|찾|탐색|수색|확인|점검|살펴|훑|들러|들렀|다녀|구경|지켜|봐"      # 순찰이나 청소로 볼 수 있는 말
-
-ELSEWHERE = r"화장실|욕실|세탁실|다용도실|베란다|발코니|옥상|지붕|다락|지하|차고|주차장|서재|옷방|아기방|이층|2층|옆집|병원|마트|가게|학교|회사"      # 집 지도에 없는 곳
+ROUND, ELSEWHERE = words("round"), words("elsewhere")      # 순찰이나 청소로 볼 수 있는 말 / 집 지도에 없는 곳
 
 
 def elsewhere(text):
@@ -185,14 +182,9 @@ def tidy(steps, text):
     return steps
 
 
-SIMPLE = [("cancel_wake", r"알람.*(취소|꺼|지워|없애)|안 ?깨워|깨우지 ?마"), ("wake", r"깨워|깨우|알람"), ("guide", r"안내|데려|데리고"), ("follow", r"따라(와|다녀|오)"),
-          ("fetch", r"가져|갖다|갖고|줘|주세요"), ("brief", r"일정|할 ?일|약속|스케줄"), ("look", r"주변|뭐가? ?있|앞에"), ("status", r"어디(야|예요|에요|있| 있)|상태"),
-          ("dock", r"충전"), ("clean", r"청소|닦아|쓸어"), ("patrol", r"순찰|둘러|바퀴"), ("go_to", r"가|와|오")]
-
-
 def simple(text):
     """Ollama가 꺼져 있을 때: 쉬운 말 한 가지만 낱말로 알아듣는다"""
-    for a, w in SIMPLE:
+    for a, w in phrases.SIMPLE:
         if not re.search(w, text) or a == "fetch" and not fetch.items_in(text):
             continue
         place = "none" if a in NO_PLACE else "dock" if a == "dock" else care.place_in(text) or ("all" if a == "patrol" else "none")

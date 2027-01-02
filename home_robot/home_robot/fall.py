@@ -17,6 +17,7 @@ from . import care, skills
 from .agent import log
 from .demo_time import datetime
 from .paths import config_dir
+from .phrases import words
 from .when import spoken
 
 LOW, HIGH, TALL = 0.10, 0.45, 0.50      # 누운 몸으로 볼 높이, 이보다 높은 점이 그 위에 있으면 누운 몸이 아니다: 서 있는 사람, 식탁(상판 0.6) [m]
@@ -25,9 +26,9 @@ LONG, WIDE = (0.80, 2.00), (0.13, 0.70)     # 누운 몸의 길이와 폭 [m]
 HOLD, CELL = 3.0, 0.05                  # 이만큼 그대로 있어야 한다 [초], 점을 모으는 칸 [m]
 QUIET = 300.0                           # 괜찮다고 한 뒤 그 자리를 다시 묻지 않는 시간 [초]
 STAY = 300.0                            # 신고한 뒤 곁에서 기다리는 시간 [초]
-HURT = r"못 ?(일어|움직)|수가? ?없|안 ?괜찮|괜찮지 ?않|안 ?(되겠|돼)|아파|아프|119|일일구|도와|살려|다쳤|응급|구급|신고해|어지러|숨"
+HURT = words("hurt")      # config/commands.yaml
 NO_NEED = r"필요 ?없|(하지|부르지|걸지|오지) ?마"
-FINE = r"괜찮|괜찬|누워 ?있|쉬고|쉬는|운동|스트레칭|일어날 ?수|일어날게|일어났|안 ?아파|안 ?다쳤|됐어|신고 ?하지 ?마|장난"
+FINE = words("fine")
 
 
 def conf():

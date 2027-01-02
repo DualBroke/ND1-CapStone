@@ -18,7 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "home_robot"))
 os.environ["CAPSTONE_LOG_DIR"] = "/tmp/capstone_offline_logs/" + ("_".join(sys.argv[1:]) or "all")      # 여러 벌을 함께 돌려도 기록이 섞이지 않게
 os.environ["CAPSTONE_WORLD"] = "house"
 os.environ["ROBOT"] = "burger"      # 기본 로봇으로 시험한다. 정하지 않으면 마지막에 켠 시뮬레이션의 로봇을 따른다
-from home_robot import agent, assist, care, fetch, hear, order, person, planner, skills, speech, things, when      # noqa: E402
+from home_robot import agent, assist, care, fetch, hear, order, person, phrases, planner, skills, speech, things, when      # noqa: E402
+import command_table                                                     # noqa: E402
 from home_robot.demo_time import datetime                                  # noqa: E402
 from home_robot.fake_robot import FakeRobot                              # noqa: E402
 from home_robot.voice import sound_problem                               # noqa: E402
@@ -194,7 +195,21 @@ INTENTS = [("내일 아침 7시에 깨워 줘", "wake"), ("30분 뒤에 나 좀 
            ("우산 가져다줘", "거절"), ("물 좀 줘", "fetch"), ("목말라", "fetch"), ("거실로 물 좀 가져다줘", "fetch:living_room"), ("컵이랑 리모컨 거실로 가져다줘", "fetch:living_room,fetch:living_room")]
 
 
+def listed_words():
+    """config/commands.yaml: Runbook의 표와 같은가, 마이크 문장을 바르게 적었는가, 잘못 적으면 켤 때 알리는가"""
+    check("Runbook의 명령 표가 commands.yaml과 같음", command_table.same(), "python3 tools/command_table.py 로 다시 만든다")
+    wrong = [(s, hear.understand(s)) for _, s, _ in hear.commands() if hear.understand(s) != ("send", s)]
+    check(f"마이크 문장 {len(hear.commands())}개를 그대로 알아들음", not wrong, wrong)
+    for bad in ("", "불이야|", "불(이", None, 119):
+        try:
+            phrases._checked("시험", ["불이야", bad])
+            check(f"잘못 적은 낱말 {bad!r}", False, "받아들였다")
+        except ValueError as e:
+            check(f"잘못 적은 낱말 {bad!r}를 알림", "commands.yaml" in str(e))
+
+
 def hearing():
+    listed_words()
     for text, want in [
             ("주방우로 가 저", ("send", "주방으로 가 줘")), ("두방 거 가지고", ("ask", "주방으로 가 줘")),
             ("지금 몇 시야?", ("send", "지금 몇 시야?")), ("몇 시쯤 됐어?", ("send", "몇 시쯤 됐어?")), ("지금 몇 씨야", ("send", "지금 몇 시야?")),

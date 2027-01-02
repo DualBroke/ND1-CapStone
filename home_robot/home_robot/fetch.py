@@ -13,10 +13,11 @@ import re
 from . import care, skills
 from .arm_items import KO
 from .hear import ro
+from .phrases import words
 from .when import spoken
 
 WAIT = 60.0           # 물건을 가져가기를 기다리는 시간 [초]
-WORDS = [("cup", r"컵|머그|물잔|(?<![가-힣])(물|냉수|생수)(을|도|이랑|하고|한| |$)"), ("medicine", r"약통|약병|약"), ("remote", r"리모[컨콘]")]
+WORDS = [(k, words(k)) for k in ("cup", "medicine", "remote")]      # config/commands.yaml
 SMALL = (r"물건|뭐|뭘|아무|나한테|저한테|나에게|저에게|나|저|좀|지금|빨리|하나|것|거|를|을|으로|로|에서|에|까지|한테|이랑|랑|하고"
          r"|거실|주방|부엌|침실|안방|방|현관|입구|충전소|가져와|가져다|가져|갖다|갖고|와|다|주세요|줄래|줘|줄|수|있어|할|래|요|[\s?!.,~]")
 
