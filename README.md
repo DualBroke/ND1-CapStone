@@ -117,7 +117,7 @@ source ~/capstone_ws/install/setup.bash && export ROS_DOMAIN_ID=30
 |---|---|---|
 | 1 시뮬레이션 | `bash tools/ollama_start.sh`<br>`ros2 launch home_robot sim.launch.py gui:=true` | `bash tools/ollama_start.sh`<br>`ros2 launch home_robot human.launch.py gui:=true` |
 | 2 로봇 프로그램 | `ros2 launch home_robot app.launch.py` | `ros2 launch home_robot app.launch.py robot:=human` |
-| 3 명령 입력 | `ros2 run home_robot command_input` | `ros2 run home_robot command_input` |
+| 3 명령 입력 (글자, 마이크) | `ros2 run home_robot command_input --mic` | `ros2 run home_robot command_input --mic` |
 | 4 화면 (선택) | `ros2 run home_robot monitor`<br>→ http://localhost:8090 | `ros2 run home_robot stage`<br>→ http://localhost:8095 |
 
 사람형 로봇은 처음 한 번 `bash tools/setup_home.sh`, `bash tools/setup_arm.sh`, `cd ~/capstone_ws && colcon build --symlink-install`이 필요합니다.
