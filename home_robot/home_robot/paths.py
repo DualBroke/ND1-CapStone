@@ -28,7 +28,7 @@ def world_name() -> str:
 
 
 def robot_name() -> str:
-    """지금 쓰는 로봇: burger, go2, human. 시뮬레이션을 켤 때 적어 둔다."""
+    """지금 쓰는 로봇: burger, human. 시뮬레이션을 켤 때 적어 둔다."""
     f = SIM_CACHE / "robot.txt"
     return os.environ.get("ROBOT") or (f.read_text().strip() if f.exists() else "burger")
 

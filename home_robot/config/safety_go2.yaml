@@ -1,6 +1,0 @@
-# Go2로 켤 때 safety.yaml 위에 덮어쓰는 값 (app.launch.py robot:=go2)
-safety_guard:
-  ros__parameters:
-    # 네 발로 걸으면 몸이 늘 흔들리고 바퀴도 없어, 바퀴 로봇에 맞춘 두 판정은 쓸 수 없다. Go2용으로 새로 만들기 전에는 끈다.
-    use_slip: false
-    use_impact: false

@@ -16,8 +16,8 @@ from nav_msgs.msg import Odometry
 
 from .paths import robot_name
 
-ROBOT = robot_name()                                   # Gazebo 안의 로봇 이름 (burger, go2, human)
-ROBOT_Z = 0.275 if ROBOT == "go2" else 0.01            # 옮길 때의 몸 높이 [m]
+ROBOT = robot_name()                                   # Gazebo 안의 로봇 이름 (burger, human)
+ROBOT_Z = 0.01                                         # 옮길 때의 몸 높이 [m]
 
 
 def wait(future, timeout=10.0):

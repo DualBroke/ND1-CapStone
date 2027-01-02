@@ -20,7 +20,7 @@ from .person import Track, blobs, clock, meters
 from .when import duration, spoken
 
 ALARMS, DAILY = log_dir() / "alarms.json", log_dir() / "alarms_daily.json"      # 한 번만 울리는 알람, 되풀이하는 알람 [{"time", "days"}]
-PACE = {"burger": 0.22, "human": 0.42, "go2": 0.30}      # 로봇이 낼 수 있는 속도 [m/s]. 사람형은 좁은 곳에서 늦추는 것까지 친 평균
+PACE = {"burger": 0.22, "human": 0.42}      # 로봇이 낼 수 있는 속도 [m/s]. 사람형은 좁은 곳에서 늦추는 것까지 친 평균
 EARLY = 10.0          # 알람보다 이만큼 먼저 침대 옆에 닿게 떠난다 [초]. 길에서 조금 늦어져도 시각을 지킨다
 FAR = 600.0           # 알람이 이보다 멀면 걸리는 시간을 셈하지 않는다 [초]
 ROUNDS, ROUND = 6, 12.0      # 깨우는 횟수, 한 번 말하고 지켜보는 시간 [초]

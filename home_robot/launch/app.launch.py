@@ -23,9 +23,9 @@ def generate_launch_description():
     extra = PathJoinSubstitution([me, "config", PythonExpression(
         ["'safety_' + '", LaunchConfiguration("robot"), "' + '.yaml' if '", LaunchConfiguration("robot"), "' != 'burger' else 'safety.yaml'"])])
     return LaunchDescription([
-        DeclareLaunchArgument("robot", default_value=robot_name(), description="burger, go2, human (빈 값이면 켜 둔 시뮬레이션의 로봇)"),
+        DeclareLaunchArgument("robot", default_value=robot_name(), description="burger, human (빈 값이면 켜 둔 시뮬레이션의 로봇)"),
         DeclareLaunchArgument("scan_topic", default_value="/scan"),
-        DeclareLaunchArgument("imu_topic", default_value=PythonExpression(["'/imu/data' if '", LaunchConfiguration("robot"), "' == 'go2' else '/imu'"])),
+        DeclareLaunchArgument("imu_topic", default_value="/imu"),
         DeclareLaunchArgument("odom_topic", default_value="/odom"),
         DeclareLaunchArgument("speak", default_value="true", description="PC 스피커로 말하기"),
         DeclareLaunchArgument("agent", default_value="true", description="에이전트 노드도 켤지"),

@@ -30,7 +30,7 @@ from std_msgs.msg import String
 from .paths import SIM_CACHE, world_name
 from .walls import COUNTER_BOX, Walls
 
-ROBOT_GAP = 0.6                 # 로봇 가운데에서 두는 거리 [m]. Go2는 가운데에서 앞끝까지 0.35 m
+ROBOT_GAP = 0.6                 # 로봇 가운데에서 두는 거리 [m]
 FIRST, REPEAT = 0.7, 0.25       # 키를 뗐다고 보는 시간 [s]. 누르고 있으면 두 번째 글자는 0.5초쯤 뒤에, 그다음은 잇달아 온다
 SPEED, STEP, SLOW, FAST = 0.3, 0.05, 0.1, 1.0       # 걷는 속도 [m/s]
 ARROWS = {"A": 0, "D": 1, "B": 2, "C": 3}           # 위, 왼쪽, 아래, 오른쪽 = 0, 90, 180, 270도

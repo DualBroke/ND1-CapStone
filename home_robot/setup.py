@@ -5,6 +5,12 @@ from setuptools import setup
 
 PKG = "home_robot"
 
+
+def files(pattern):
+    """있는 파일만. 코드에서 지운 파일의 링크가 빌드 폴더에 남아 있으면 colcon build가 실패한다"""
+    return [f for f in glob(pattern) if isfile(f)]
+
+
 setup(
     name=PKG,
     version="0.1.0",
@@ -12,11 +18,11 @@ setup(
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + PKG]),
         ("share/" + PKG, ["package.xml"]),
-        ("share/" + PKG + "/launch", glob("launch/*.launch.py")),
-        ("share/" + PKG + "/config", glob("config/*.*")),
-        ("share/" + PKG + "/maps", glob("maps/*.*")),
-        ("share/" + PKG + "/web", glob("web/*.*")),
-        *[("share/" + PKG + "/" + d, [f for f in glob(d + "/*") if isfile(f)]) for d in ["worlds"] + glob("worlds/**/", recursive=True)],
+        ("share/" + PKG + "/launch", files("launch/*.launch.py")),
+        ("share/" + PKG + "/config", files("config/*.*")),
+        ("share/" + PKG + "/maps", files("maps/*.*")),
+        ("share/" + PKG + "/web", files("web/*.*")),
+        *[("share/" + PKG + "/" + d, files(d + "/*")) for d in ["worlds"] + glob("worlds/**/", recursive=True)],
     ],
     install_requires=["setuptools"],
     zip_safe=True,
@@ -35,7 +41,6 @@ setup(
             "arm_station = home_robot.arm_station:main",
             "arm_body = home_robot.arm_body_node:main",
             "fire_sim = home_robot.fire_sim:main",
-            "go2_body = home_robot.go2_body:main",
             "person_sim = home_robot.person_sim:main",
             "person_keys = home_robot.person_keys:main",
             "monitor = home_robot.monitor:main",

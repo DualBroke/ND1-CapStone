@@ -1,6 +1,6 @@
 # home_robot 패키지: 코드 안내
 
-ROS2 패키지(`ament_python`)입니다. 세 가지 로봇(burger, 사람형, Go2)이 같은 코드를 씁니다.
+ROS2 패키지(`ament_python`)입니다. 두 가지 로봇(burger, 사람형)이 같은 코드를 씁니다.
 설치와 실행은 [Runbook](../docs/Runbook.md), 결과는 [평가 결과](../docs/평가_결과.md)에 있습니다. 여기서는 **어느 파일이 무슨 일을 하는지** 설명합니다.
 
 - [한 번의 명령이 지나가는 길](#한-번의-명령이-지나가는-길)
@@ -69,7 +69,6 @@ safety_guard.py 는 이 길과 따로 돌면서, 위험하면 언제든 멈춥�
 |---|---|
 | `agent_node.py` | 명령 받기, Nav2, 팔, 머리 센서, 온도 |
 | `command_input.py` | 키보드와 마이크 → `/robot/command` |
-| `go2_body.py` | Go2의 LiDAR에서 자기 다리 지우기, 땅을 디딘 발 알아내기 |
 | `paths.py` | 설정과 기록의 위치 |
 | `demo_time.py` | 촬영과 시연 때 로봇의 시계 옮기기 (`CAPSTONE_CLOCK=07:00`) |
 
@@ -99,11 +98,11 @@ safety_guard.py 는 이 길과 따로 돌면서, 위험하면 언제든 멈춥�
 | 위치 | 내용 |
 |---|---|
 | `config/places.yaml` | 장소, 순찰 경로, 금지 구역 |
-| `config/safety.yaml` | 안전 임계값과 근거. `safety_go2.yaml`, `safety_human.yaml`은 로봇마다 다른 값만 |
+| `config/safety.yaml` | 안전 임계값과 근거. `safety_human.yaml`은 사람형에서 다른 값만 |
 | `config/house.yaml` | 사람 키, 대피할 곳, 가구, 들어가지 않을 불의 크기 |
 | `config/schedule.yaml` | 일정 예시. 내 일정은 `schedule_my.yaml`로 복사해서 씀 |
 | `config/nav2_burger.yaml`, `config/stop_words.txt` | Nav2와 위치 추정 설정, 정지하는 말 |
-| `launch/` | `sim`(기본), `human`(사람형), `go2`(로봇개), `app`(로봇 프로그램), `map`(지도 만들기) |
+| `launch/` | `sim`(기본), `human`(사람형), `app`(로봇 프로그램), `map`(지도 만들기) |
 | `data/` | 말 알아듣기 시험 문장. [설명](data/README.md) |
 | `maps/`, `worlds/` | house와 home 지도, home 월드와 사람 모형 |
 
@@ -133,7 +132,6 @@ WSL에서 `캡스톤` 폴더를 기준으로 실행합니다. 시뮬레이션을
 | `bash tools/run_checks.sh` | 기본 로봇 시나리오 S1~S8, 안전 점검 6종 | 약 6분 |
 | `bash tools/run_assist.sh` | 기본 로봇 생활 도움 11가지 | 약 6분 |
 | `bash tools/run_human.sh` | 사람형 로봇 19가지 | 약 20분 |
-| `bash tools/run_go2.sh` | Go2 이동, 멈춤, 안내 | 약 3분 |
 
 **숫자로 재기**
 

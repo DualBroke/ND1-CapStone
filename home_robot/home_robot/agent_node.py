@@ -533,7 +533,7 @@ class RosRobot:
     def drive(self, client, make_goal, timeout, record=False, watch=None, end=None):
         """목표를 보내고 끝날 때까지 지켜본다. (code, detail, trace)
         watch()가 WAIT이면 멈춰서 GO가 될 때까지 기다렸다가 다시 보내고, LOST면 PERSON_LOST로 끝낸다(안내).
-        end: 목적지. 근접 정지가 걸렸을 때 이미 도착 거리 안이면 도착으로 본다. 몸이 긴 Go2는 목적지 앞 가구에 코가 먼저 닿을 듯해진다."""
+        end: 목적지. 근접 정지가 걸렸을 때 이미 도착 거리 안이면 도착으로 본다."""
         if not client.wait_for_server(timeout_sec=5.0):
             return "GOAL_REJECTED", "Nav2 액션 서버가 없어요", []
         trace, start, last_rec = [], self.begin(), 0.0
